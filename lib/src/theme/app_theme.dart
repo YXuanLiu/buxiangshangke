@@ -1,0 +1,415 @@
+import 'package:flutter/material.dart';
+
+enum DynamicBgType {
+  wave('流动波浪', Icons.waves_rounded),
+  particles('漂浮光粒', Icons.bubble_chart_rounded),
+  aurora('渐变流光', Icons.auto_awesome_rounded),
+  sakura('樱花飘落', Icons.local_florist_rounded),
+  starfield('静谧星空', Icons.nights_stay_rounded),
+  solid('纯净渐变', Icons.gradient_rounded),
+  customImage('自定义图片', Icons.image_rounded),
+  customVideo('自定义视频', Icons.movie_creation_rounded);
+
+  final String label;
+  final IconData icon;
+  const DynamicBgType(this.label, this.icon);
+}
+
+class ThemePreset {
+  final String key;
+  final String name;
+  final Color seedColor;
+  final Color secondaryColor;
+
+  const ThemePreset({
+    required this.key,
+    required this.name,
+    required this.seedColor,
+    required this.secondaryColor,
+  });
+}
+
+/// 课程卡片清透融合配色结果
+class CourseGlassPalette {
+  final Color background;
+  final Color border;
+  final Color accentBar;
+  final Color titleColor;
+  final Color subtitleColor;
+
+  const CourseGlassPalette({
+    required this.background,
+    required this.border,
+    required this.accentBar,
+    required this.titleColor,
+    required this.subtitleColor,
+  });
+}
+
+class AppThemes {
+  static const List<ThemePreset> presets = [
+    ThemePreset(
+      key: 'teal',
+      name: '苍霞青绿（默认）',
+      seedColor: Color(0xFF0D9488),
+      secondaryColor: Color(0xFF2DD4BF),
+    ),
+    ThemePreset(
+      key: 'sky',
+      name: '晴空蔚蓝',
+      seedColor: Color(0xFF0284C7),
+      secondaryColor: Color(0xFF38BDF8),
+    ),
+    ThemePreset(
+      key: 'mint',
+      name: '薄荷森绿',
+      seedColor: Color(0xFF10B981),
+      secondaryColor: Color(0xFF6EE7B7),
+    ),
+    ThemePreset(
+      key: 'sakura',
+      name: '早春樱粉',
+      seedColor: Color(0xFFEC4899),
+      secondaryColor: Color(0xFFF9A8D4),
+    ),
+    ThemePreset(
+      key: 'lavender',
+      name: '微风薰紫',
+      seedColor: Color(0xFF7C3AED),
+      secondaryColor: Color(0xFFA78BFA),
+    ),
+    ThemePreset(
+      key: 'amber',
+      name: '暖阳琥珀',
+      seedColor: Color(0xFFD97706),
+      secondaryColor: Color(0xFFFBBF24),
+    ),
+    ThemePreset(
+      key: 'coral',
+      name: '晚霞珊瑚',
+      seedColor: Color(0xFFF43F5E),
+      secondaryColor: Color(0xFFFB7185),
+    ),
+    ThemePreset(
+      key: 'indigo',
+      name: '福理星蓝',
+      seedColor: Color(0xFF2563EB),
+      secondaryColor: Color(0xFF60A5FA),
+    ),
+  ];
+
+  static ThemePreset byKey(String key) {
+    return presets.firstWhere(
+      (p) => p.key == key,
+      orElse: () => presets.first,
+    );
+  }
+
+  static ThemeData buildTheme({
+    required Color seed,
+    required Brightness brightness,
+  }) {
+    final scheme = ColorScheme.fromSeed(
+      seedColor: seed,
+      brightness: brightness,
+    );
+    return ThemeData(
+      useMaterial3: true,
+      brightness: brightness,
+      colorScheme: scheme,
+      scaffoldBackgroundColor: Colors.transparent,
+      appBarTheme: AppBarTheme(
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        centerTitle: false,
+        titleTextStyle: TextStyle(
+          color: scheme.onSurface,
+          fontSize: 20,
+          fontWeight: FontWeight.w700,
+          letterSpacing: -0.2,
+        ),
+        iconTheme: IconThemeData(color: scheme.onSurface),
+      ),
+      cardTheme: CardThemeData(
+        elevation: 0,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+      ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 13),
+        ),
+      ),
+      inputDecorationTheme: InputDecorationTheme(
+        filled: true,
+        fillColor: brightness == Brightness.dark
+            ? Colors.white.withValues(alpha: 0.07)
+            : Colors.white.withValues(alpha: 0.72),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: BorderSide.none,
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: BorderSide(
+            color: scheme.outlineVariant.withValues(alpha: 0.35),
+          ),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: BorderSide(color: scheme.primary, width: 1.6),
+        ),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 16,
+          vertical: 14,
+        ),
+      ),
+    );
+  }
+
+  static int _hashCourse(String courseName) {
+    int hash = 0;
+    for (final code in courseName.runes) {
+      hash = (hash * 31 + code) & 0x7fffffff;
+    }
+    return hash;
+  }
+
+  /// 支持自由调节饱和度与色差跨度的课程色彩计算器
+  /// - [hueSpread] 0.0（完全同色）~ 1.0（最大约 ±65° 邻近过渡），默认 0.20（仅 ±13° 极微差）
+  /// - [saturation] 0.0（纯无彩毛玻璃）~ 0.85，默认 0.28（莫兰迪雾感低饱和）
+  static HSLColor _tunedCourseHsl({
+    required String courseName,
+    required Color seedColor,
+    required double saturation,
+    required double hueSpread,
+  }) {
+    final seedHsl = HSLColor.fromColor(seedColor);
+    const List<(double normOffset, double lightShift)> slots = [
+      (0.0, 0.00),
+      (-0.35, 0.03),
+      (0.35, -0.02),
+      (-0.70, 0.04),
+      (0.70, -0.03),
+      (-0.18, -0.03),
+      (0.20, 0.04),
+      (-1.0, 0.02),
+      (1.0, -0.01),
+      (0.52, 0.02),
+    ];
+    final slot = slots[_hashCourse(courseName) % slots.length];
+    final maxDeg = 68.0 * hueSpread.clamp(0.0, 1.0);
+    final hue = (seedHsl.hue + slot.$1 * maxDeg + 360) % 360;
+    final sat = saturation.clamp(0.0, 0.88);
+    final light = (0.48 + slot.$2).clamp(0.36, 0.58);
+    return HSLColor.fromAHSL(1.0, hue, sat, light);
+  }
+
+  static Color courseCardColor(
+    String courseName,
+    Color seedColor,
+    Brightness brightness, {
+    double saturation = 0.36,
+    double hueSpread = 0.22,
+  }) {
+    final base = _tunedCourseHsl(
+      courseName: courseName,
+      seedColor: seedColor,
+      saturation: saturation,
+      hueSpread: hueSpread,
+    );
+    return base
+        .withLightness(brightness == Brightness.dark ? 0.62 : 0.45)
+        .toColor();
+  }
+
+  /// 周课表清透融合样式：低饱和、半透明融进底图/动态背景，并支持用户实时拉动三项滑块自定义
+  static CourseGlassPalette courseGlassStyle({
+    required String courseName,
+    required ThemeSettings settings,
+    required Brightness brightness,
+  }) {
+    final seed = settings.effectiveSeedColor;
+    final sat = settings.courseBlockSaturation;
+    final spread = settings.courseHueSpread;
+    final alpha = settings.courseBlockOpacity.clamp(0.10, 0.92);
+    final base = _tunedCourseHsl(
+      courseName: courseName,
+      seedColor: seed,
+      saturation: sat,
+      hueSpread: spread,
+    );
+    final isDark = brightness == Brightness.dark;
+
+    if (isDark) {
+      final tint = base.withLightness(0.56).toColor();
+      final glassFill = Color.lerp(const Color(0xFF1A262D), tint, 0.48)!;
+      final accent = base
+          .withSaturation((sat + 0.16).clamp(0.08, 0.85))
+          .withLightness(0.68)
+          .toColor();
+      return CourseGlassPalette(
+        background: glassFill.withValues(alpha: alpha),
+        border: accent.withValues(alpha: (alpha * 0.65 + 0.12).clamp(0.16, 0.55)),
+        accentBar: accent.withValues(alpha: 0.85),
+        titleColor: Colors.white.withValues(alpha: 0.95),
+        subtitleColor: Colors.white.withValues(alpha: 0.76),
+      );
+    } else {
+      // 浅色下用柔和雾感浅底色与白色混合，清透不抢眼，深色字保证极佳可读性
+      final tint = base.withLightness(0.76).toColor();
+      final glassFill = Color.lerp(Colors.white, tint, 0.55)!;
+      final accent = base
+          .withSaturation((sat + 0.18).clamp(0.10, 0.85))
+          .withLightness(0.42)
+          .toColor();
+      final textTone = base
+          .withSaturation((sat + 0.22).clamp(0.12, 0.72))
+          .withLightness(0.20)
+          .toColor();
+      return CourseGlassPalette(
+        background: glassFill.withValues(alpha: alpha),
+        border: accent.withValues(alpha: (alpha * 0.50 + 0.12).clamp(0.15, 0.48)),
+        accentBar: accent.withValues(alpha: 0.82),
+        titleColor: textTone,
+        subtitleColor: textTone.withValues(alpha: 0.75),
+      );
+    }
+  }
+}
+
+class ThemeSettings {
+  final String presetKey;
+  final int? customSeedValue;
+  final ThemeMode themeMode;
+  final DynamicBgType bgType;
+  final String? customMediaPath;
+  final double bgDimOpacity;
+  final double bgBlurSigma;
+  final double cardOpacity;
+  final bool showNonCurrentWeek;
+
+  // 新增：课表课程方块视觉微调三件套（默认低饱和、清透半透明、极窄同色系微差）
+  final double courseBlockOpacity; // 0.12 ~ 0.90，默认 0.36
+  final double courseBlockSaturation; // 0.00 ~ 0.85，默认 0.28
+  final double courseHueSpread; // 0.00 ~ 1.00，默认 0.20
+
+  // 通知提醒独立开关
+  final bool notifyNewGrades;
+  final bool notifyUpcomingClass;
+  final bool notifyUpcomingExam;
+
+  const ThemeSettings({
+    this.presetKey = 'teal',
+    this.customSeedValue,
+    this.themeMode = ThemeMode.system,
+    this.bgType = DynamicBgType.wave,
+    this.customMediaPath,
+    this.bgDimOpacity = 0.12,
+    this.bgBlurSigma = 2.0,
+    this.cardOpacity = 0.78,
+    this.showNonCurrentWeek = true,
+    this.courseBlockOpacity = 0.36,
+    this.courseBlockSaturation = 0.28,
+    this.courseHueSpread = 0.20,
+    this.notifyNewGrades = true,
+    this.notifyUpcomingClass = false,
+    this.notifyUpcomingExam = true,
+  });
+
+  Color get effectiveSeedColor => customSeedValue != null
+      ? Color(customSeedValue!)
+      : AppThemes.byKey(presetKey).seedColor;
+
+  ThemeSettings copyWith({
+    String? presetKey,
+    int? customSeedValue,
+    bool clearCustomSeed = false,
+    ThemeMode? themeMode,
+    DynamicBgType? bgType,
+    String? customMediaPath,
+    bool clearCustomMedia = false,
+    double? bgDimOpacity,
+    double? bgBlurSigma,
+    double? cardOpacity,
+    bool? showNonCurrentWeek,
+    double? courseBlockOpacity,
+    double? courseBlockSaturation,
+    double? courseHueSpread,
+    bool? notifyNewGrades,
+    bool? notifyUpcomingClass,
+    bool? notifyUpcomingExam,
+  }) {
+    return ThemeSettings(
+      presetKey: presetKey ?? this.presetKey,
+      customSeedValue:
+          clearCustomSeed ? null : (customSeedValue ?? this.customSeedValue),
+      themeMode: themeMode ?? this.themeMode,
+      bgType: bgType ?? this.bgType,
+      customMediaPath:
+          clearCustomMedia ? null : (customMediaPath ?? this.customMediaPath),
+      bgDimOpacity: bgDimOpacity ?? this.bgDimOpacity,
+      bgBlurSigma: bgBlurSigma ?? this.bgBlurSigma,
+      cardOpacity: cardOpacity ?? this.cardOpacity,
+      showNonCurrentWeek: showNonCurrentWeek ?? this.showNonCurrentWeek,
+      courseBlockOpacity: courseBlockOpacity ?? this.courseBlockOpacity,
+      courseBlockSaturation:
+          courseBlockSaturation ?? this.courseBlockSaturation,
+      courseHueSpread: courseHueSpread ?? this.courseHueSpread,
+      notifyNewGrades: notifyNewGrades ?? this.notifyNewGrades,
+      notifyUpcomingClass: notifyUpcomingClass ?? this.notifyUpcomingClass,
+      notifyUpcomingExam: notifyUpcomingExam ?? this.notifyUpcomingExam,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'presetKey': presetKey,
+        'customSeedValue': customSeedValue,
+        'themeMode': themeMode.name,
+        'bgType': bgType.name,
+        'customMediaPath': customMediaPath,
+        'bgDimOpacity': bgDimOpacity,
+        'bgBlurSigma': bgBlurSigma,
+        'cardOpacity': cardOpacity,
+        'showNonCurrentWeek': showNonCurrentWeek,
+        'courseBlockOpacity': courseBlockOpacity,
+        'courseBlockSaturation': courseBlockSaturation,
+        'courseHueSpread': courseHueSpread,
+        'notifyNewGrades': notifyNewGrades,
+        'notifyUpcomingClass': notifyUpcomingClass,
+        'notifyUpcomingExam': notifyUpcomingExam,
+      };
+
+  factory ThemeSettings.fromJson(Map<String, dynamic> json) {
+    final modeStr = (json['themeMode'] ?? 'system').toString();
+    final bgStr = (json['bgType'] ?? 'wave').toString();
+    return ThemeSettings(
+      presetKey: (json['presetKey'] ?? 'teal').toString(),
+      customSeedValue: (json['customSeedValue'] as num?)?.toInt(),
+      themeMode: ThemeMode.values.firstWhere(
+        (m) => m.name == modeStr,
+        orElse: () => ThemeMode.system,
+      ),
+      bgType: DynamicBgType.values.firstWhere(
+        (b) => b.name == bgStr,
+        orElse: () => DynamicBgType.wave,
+      ),
+      customMediaPath: json['customMediaPath']?.toString(),
+      bgDimOpacity: (json['bgDimOpacity'] as num?)?.toDouble() ?? 0.12,
+      bgBlurSigma: (json['bgBlurSigma'] as num?)?.toDouble() ?? 2.0,
+      cardOpacity: (json['cardOpacity'] as num?)?.toDouble() ?? 0.78,
+      showNonCurrentWeek: json['showNonCurrentWeek'] != false,
+      courseBlockOpacity:
+          (json['courseBlockOpacity'] as num?)?.toDouble() ?? 0.36,
+      courseBlockSaturation:
+          (json['courseBlockSaturation'] as num?)?.toDouble() ?? 0.28,
+      courseHueSpread: (json['courseHueSpread'] as num?)?.toDouble() ?? 0.20,
+      notifyNewGrades: json['notifyNewGrades'] != false,
+      notifyUpcomingClass: json['notifyUpcomingClass'] == true,
+      notifyUpcomingExam: json['notifyUpcomingExam'] != false,
+    );
+  }
+}
