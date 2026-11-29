@@ -5,7 +5,7 @@ plugins {
 
 android {
     namespace = "edu.fjut.schedule.buxiangshangke"
-    compileSdk = flutter.compileSdkVersion
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
