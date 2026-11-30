@@ -598,3 +598,108 @@ class StudentProfile {
             : null,
       );
 }
+
+/// 随手待办备忘录条目（同步主页简略预览与桌面备忘小组件）
+class MemoItem {
+  final String id;
+  final String title;
+  final String dueLabel; // 如 "今天 17:00"、"周三"、""
+  final bool isDone;
+  final bool isPinned;
+  final int createdAtMs;
+
+  const MemoItem({
+    required this.id,
+    required this.title,
+    this.dueLabel = '',
+    this.isDone = false,
+    this.isPinned = false,
+    required this.createdAtMs,
+  });
+
+  MemoItem copyWith({
+    String? title,
+    String? dueLabel,
+    bool? isDone,
+    bool? isPinned,
+  }) {
+    return MemoItem(
+      id: id,
+      title: title ?? this.title,
+      dueLabel: dueLabel ?? this.dueLabel,
+      isDone: isDone ?? this.isDone,
+      isPinned: isPinned ?? this.isPinned,
+      createdAtMs: createdAtMs,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'title': title,
+        'dueLabel': dueLabel,
+        'isDone': isDone,
+        'isPinned': isPinned,
+        'createdAtMs': createdAtMs,
+      };
+
+  factory MemoItem.fromJson(Map<String, dynamic> json) => MemoItem(
+        id: (json['id'] ?? '').toString(),
+        title: (json['title'] ?? '').toString(),
+        dueLabel: (json['dueLabel'] ?? '').toString(),
+        isDone: json['isDone'] == true,
+        isPinned: json['isPinned'] == true,
+        createdAtMs: (json['createdAtMs'] as num?)?.toInt() ?? 0,
+      );
+}
+
+/// 自定义重要日程倒数日（「距离 XXX 还有多少天」）
+class CountdownItem {
+  final String id;
+  final String title; // 如 "英语六级笔试"
+  final DateTime targetDate;
+  final bool isPinned;
+
+  const CountdownItem({
+    required this.id,
+    required this.title,
+    required this.targetDate,
+    this.isPinned = false,
+  });
+
+  int daysRemaining(DateTime now) {
+    final today = DateTime(now.year, now.month, now.day);
+    final target = DateTime(targetDate.year, targetDate.month, targetDate.day);
+    return target.difference(today).inDays;
+  }
+
+  String get formattedDate =>
+      '${targetDate.year}-${targetDate.month.toString().padLeft(2, '0')}-${targetDate.day.toString().padLeft(2, '0')}';
+
+  CountdownItem copyWith({
+    String? title,
+    DateTime? targetDate,
+    bool? isPinned,
+  }) {
+    return CountdownItem(
+      id: id,
+      title: title ?? this.title,
+      targetDate: targetDate ?? this.targetDate,
+      isPinned: isPinned ?? this.isPinned,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'title': title,
+        'targetDate': formattedDate,
+        'isPinned': isPinned,
+      };
+
+  factory CountdownItem.fromJson(Map<String, dynamic> json) => CountdownItem(
+        id: (json['id'] ?? '').toString(),
+        title: (json['title'] ?? '').toString(),
+        targetDate: DateTime.tryParse((json['targetDate'] ?? '').toString()) ??
+            DateTime.now().add(const Duration(days: 7)),
+        isPinned: json['isPinned'] == true,
+      );
+}

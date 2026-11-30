@@ -15,6 +15,7 @@ import 'src/state/app_controller.dart';
 import 'src/storage/local_storage_service.dart';
 import 'src/theme/app_theme.dart';
 import 'src/widgets/dynamic_background.dart';
+import 'src/widgets/splash_overlay.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -78,11 +79,14 @@ class BuxiangshangkeApp extends StatelessWidget {
                   ),
                 ),
               ),
-              DynamicBackgroundScaffold(
-                settings: settings,
-                child: controller.hasSavedData
-                    ? MainNavigationShell(controller: controller)
-                    : LoginScreen(controller: controller),
+              SplashTransitionHost(
+                controller: controller,
+                child: DynamicBackgroundScaffold(
+                  settings: settings,
+                  child: controller.hasSavedData
+                      ? MainNavigationShell(controller: controller)
+                      : LoginScreen(controller: controller),
+                ),
               ),
             ],
           ),
@@ -101,14 +105,20 @@ class MainNavigationShell extends StatefulWidget {
   State<MainNavigationShell> createState() => _MainNavigationShellState();
 }
 
-class _MainNavigationShellState extends State<MainNavigationShell> {
+class _MainNavigationShellState extends State<MainNavigationShell>
+    with WidgetsBindingObserver {
   int _tabIndex = 0;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     widget.controller.addListener(_onControllerUpdated);
     WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      if (widget.controller.themeSettings.splashStyle != SplashAnimStyle.none) {
+        await Future<void>.delayed(const Duration(milliseconds: 1380));
+      }
       if (!mounted) return;
       await AppVersionService.checkAndShowWhatsNewIfNeeded(
         context,
@@ -121,7 +131,15 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      widget.controller.reloadMemosFromDisk();
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     widget.controller.removeListener(_onControllerUpdated);
     super.dispose();
   }

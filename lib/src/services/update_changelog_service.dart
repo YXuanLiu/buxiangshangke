@@ -1,9 +1,14 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
+import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../models/models.dart';
+import '../widgets/glass_modal.dart';
+import 'notification_widget_service.dart';
 
 class VersionHistoryEntry {
   final String version;
@@ -18,8 +23,8 @@ class VersionHistoryEntry {
 }
 
 class AppVersionService {
-  static const String currentVersion = '1.1.1';
-  static const int currentBuildNumber = 3;
+  static const String currentVersion = '1.2.0';
+  static const int currentBuildNumber = 4;
 
   static const String githubRepo = 'YXuanLiu/buxiangshangke';
   static const String landingPageUrl =
@@ -31,7 +36,18 @@ class AppVersionService {
   /// 完整历史版本更新记录（可上下滑动完整查看所有历史公告与更新时间）
   static const List<VersionHistoryEntry> fullHistory = [
     VersionHistoryEntry(
-      version: 'v1.1.1（当前版本）',
+      version: 'v1.2.0（当前版本）',
+      releaseTime: '2026-11-30 12:20',
+      changes: [
+        '【丝滑开屏动效】内置机能终端唤醒、镂空穿透变焦、极速错层瀑布、福理娘眨眼收纳与无动画共 5 套方案，无缝衔接主界面。',
+        '【备忘录与倒数日】新增随手待办备忘录、自定义重要日程倒数日及对应桌面小组件，并在主页支持简略预览与快捷打勾。',
+        '【课前精准提醒】支持自主勾选需提醒的整门课或单节课，可自定义提前提醒分钟数并独立开关响铃发声。',
+        '【内置直装与弹窗美化】升级全套毛玻璃圆角弹窗，支持应用内优先加速站、自动回退 GitHub 源流式下载覆盖安装。',
+        '【界面瘦身与裁切修复】模块化重构“我的”页面消除图标留白，修复个人头像裁切时完整保留长方形原图视野。',
+      ],
+    ),
+    VersionHistoryEntry(
+      version: 'v1.1.1',
       releaseTime: '2026-11-30 09:05',
       changes: [
         '【每日名句扩充】等比例收录英文经典、古典诗文、中文名著与经典影视台词，每句均附真实出处。',
@@ -73,63 +89,33 @@ class AppVersionService {
     await showWhatsNewDialog(context);
   }
 
-  /// 可完整下拉浏览全部历史公告与更新时间的弹窗
+  /// 去原生化毛玻璃历史更新公告弹窗（支持完整下拉浏览全部历史版本与更新时间）
   static Future<void> showWhatsNewDialog(BuildContext context) async {
     final scheme = Theme.of(context).colorScheme;
-    await showDialog<void>(
+    await showGlassDialog<void>(
       context: context,
       builder: (ctx) {
-        return AlertDialog(
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(24),
-          ),
-          title: Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: scheme.primary.withValues(alpha: 0.14),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Icon(
-                  Icons.history_edu_rounded,
-                  color: scheme.primary,
-                  size: 22,
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      '版本更新公告',
-                      style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    Text(
-                      '向下滑动可查看完整历史版本记录',
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        color: scheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          content: SizedBox(
-            width: 440,
-            height: 420,
+        return GlassModalCard(
+          icon: Icons.history_edu_rounded,
+          title: '版本更新公告',
+          subtitle: '向下滑动可查看完整历史版本与发布时间',
+          actions: [
+            FilledButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('太棒了'),
+            ),
+          ],
+          child: SizedBox(
+            height: 380,
             child: Scrollbar(
               thumbVisibility: true,
               child: ListView.separated(
                 padding: const EdgeInsets.only(right: 6),
                 itemCount: fullHistory.length,
-                separatorBuilder: (_, _) => const Divider(height: 22),
+                separatorBuilder: (_, _) => Divider(
+                  height: 22,
+                  color: scheme.outlineVariant.withValues(alpha: 0.3),
+                ),
                 itemBuilder: (ctx, idx) {
                   final entry = fullHistory[idx];
                   final isLatest = idx == 0;
@@ -139,29 +125,47 @@ class AppVersionService {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Text(
-                            entry.version,
-                            style: TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w800,
-                              color: isLatest
-                                  ? scheme.primary
-                                  : scheme.onSurface,
+                          Flexible(
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 9,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color: isLatest
+                                    ? scheme.primary.withValues(alpha: 0.16)
+                                    : scheme.surfaceContainerHighest.withValues(
+                                        alpha: 0.55,
+                                      ),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Text(
+                                entry.version,
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w800,
+                                  color: isLatest
+                                      ? scheme.primary
+                                      : scheme.onSurface,
+                                ),
+                              ),
                             ),
                           ),
+                          const SizedBox(width: 8),
                           Text(
                             entry.releaseTime,
                             style: TextStyle(
                               fontSize: 11.5,
                               color: scheme.onSurfaceVariant,
+                              fontWeight: FontWeight.w600,
                             ),
                           ),
                         ],
                       ),
                       const SizedBox(height: 8),
-                      ...entry.changes.map((line) {
-                        return Padding(
-                          padding: const EdgeInsets.only(bottom: 6),
+                      ...entry.changes.map(
+                        (line) => Padding(
+                          padding: const EdgeInsets.only(bottom: 5),
                           child: Row(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
@@ -171,7 +175,9 @@ class AppVersionService {
                                   width: 5,
                                   height: 5,
                                   decoration: BoxDecoration(
-                                    color: scheme.primary,
+                                    color: isLatest
+                                        ? scheme.primary
+                                        : scheme.outline,
                                     shape: BoxShape.circle,
                                   ),
                                 ),
@@ -181,92 +187,102 @@ class AppVersionService {
                                 child: Text(
                                   line,
                                   style: TextStyle(
-                                    fontSize: 12.4,
-                                    height: 1.42,
+                                    fontSize: 12.5,
+                                    height: 1.44,
                                     color: scheme.onSurface,
                                   ),
                                 ),
                               ),
                             ],
                           ),
-                        );
-                      }),
+                        ),
+                      ),
                     ],
                   );
                 },
               ),
             ),
           ),
-          actions: [
-            FilledButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('我知道了'),
-            ),
-          ],
         );
       },
     );
   }
 
+  /// 新成绩发布毛玻璃喜报弹窗
   static Future<void> showNewGradesPopup(
     BuildContext context,
     List<GradeItem> newGrades,
   ) async {
     if (newGrades.isEmpty || !context.mounted) return;
     final scheme = Theme.of(context).colorScheme;
-    await showDialog<void>(
+    await showGlassDialog<void>(
       context: context,
       builder: (ctx) {
-        return AlertDialog(
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(24),
-          ),
-          title: Row(
-            children: [
-              Icon(Icons.celebration_rounded, color: scheme.primary),
-              const SizedBox(width: 8),
-              Text(
-                '新成绩发布（${newGrades.length} 门）',
-                style: const TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-            ],
-          ),
-          content: SizedBox(
-            width: 380,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: newGrades.take(8).map((g) {
-                return ListTile(
-                  dense: true,
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(
-                    g.courseName,
-                    style: const TextStyle(fontWeight: FontWeight.w700),
-                  ),
-                  subtitle: Text(
-                    '${g.credit} 学分${g.gpa != null ? ' · 绩点 ${g.gpa!.toStringAsFixed(2)}' : ''}',
-                  ),
-                  trailing: Text(
-                    g.score,
-                    style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w900,
-                      color: scheme.primary,
-                    ),
-                  ),
-                );
-              }).toList(),
-            ),
-          ),
+        return GlassModalCard(
+          icon: Icons.celebration_rounded,
+          title: '新成绩发布',
+          badgeText: '${newGrades.length} 门',
+          subtitle: '教务系统刚刚登记了新的课程成绩',
           actions: [
             FilledButton(
               onPressed: () => Navigator.of(ctx).pop(),
               child: const Text('知道了'),
             ),
           ],
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: newGrades.map((g) {
+                return Container(
+                  margin: const EdgeInsets.only(bottom: 8),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
+                  decoration: BoxDecoration(
+                    color: scheme.surfaceContainerHighest.withValues(
+                      alpha: 0.40,
+                    ),
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              g.courseName,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w800,
+                                fontSize: 13.5,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              '${g.credit} 学分${g.gpa != null ? ' · 绩点 ${g.gpa!.toStringAsFixed(2)}' : ''}',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: scheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Text(
+                        g.score,
+                        style: TextStyle(
+                          fontSize: 19,
+                          fontWeight: FontWeight.w900,
+                          color: scheme.primary,
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              }).toList(),
+            ),
+          ),
         );
       },
     );
@@ -306,7 +322,6 @@ class AppVersionService {
         return;
       }
 
-      // 若是自动检查且用户此前对这一版选择了“暂不更新此版”，则静默跳过不打扰
       final prefs = await SharedPreferences.getInstance();
       if (!manual && prefs.getString(_kIgnoredRemoteVersion) == remoteVer) {
         return;
@@ -328,108 +343,37 @@ class AppVersionService {
       final htmlUrl =
           (data['html_url'] ?? 'https://github.com/$githubRepo/releases')
               .toString();
-      final notes = (data['body'] ?? '包含功能优化与体验升级，可直接下载覆盖安装。')
+      final notes = (data['body'] ?? '包含功能优化与体验升级，可直接覆盖安装。')
           .toString()
           .trim();
 
       if (!context.mounted) return;
-      await showDialog<void>(
+      await showGlassDialog<void>(
         context: context,
-        builder: (ctx) {
-          final scheme = Theme.of(ctx).colorScheme;
-          return AlertDialog(
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(24),
-            ),
-            title: Row(
-              children: [
-                Icon(Icons.system_update_rounded, color: scheme.primary),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    '发现新版本 v$remoteVer',
-                    style: const TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            content: SizedBox(
-              width: 420,
-              child: SingleChildScrollView(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      '本次更新内容：',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w800,
-                        color: scheme.primary,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: scheme.surfaceContainerHighest.withValues(
-                          alpha: 0.45,
-                        ),
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                      child: Text(
-                        notes,
-                        style: const TextStyle(fontSize: 12.8, height: 1.48),
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    Text(
-                      '提示：可自由选择是否更新；下载完成后直接安装即可原地覆盖升级，免重新登录。',
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        color: scheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () async {
-                  await prefs.setString(_kIgnoredRemoteVersion, remoteVer);
-                  if (ctx.mounted) Navigator.of(ctx).pop();
-                },
-                child: const Text('跳过此版'),
-              ),
-              TextButton(
-                onPressed: () => Navigator.of(ctx).pop(),
-                child: const Text('暂不更新'),
-              ),
-              FilledButton(
-                onPressed: () async {
-                  final target = apkDownloadUrl != null
-                      ? 'https://ghfast.top/$apkDownloadUrl'
-                      : htmlUrl;
-                  await launchUrl(
-                    Uri.parse(target),
-                    mode: LaunchMode.externalApplication,
-                  );
-                },
-                child: const Text('立即更新'),
-              ),
-            ],
-          );
-        },
+        barrierDismissible: false,
+        builder: (ctx) => _InAppUpdateModal(
+          remoteVer: remoteVer,
+          notes: notes,
+          apkDownloadUrl: apkDownloadUrl,
+          htmlUrl: htmlUrl,
+          prefs: prefs,
+        ),
       );
     } catch (_) {
       if (manual && context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('连接更新服务超时，请稍后再试')),
+          SnackBar(
+            content: const Text('连接更新服务受限，可前往在线下载页查看'),
+            action: SnackBarAction(
+              label: '打开下载页',
+              onPressed: () {
+                launchUrl(
+                  Uri.parse(landingPageUrl),
+                  mode: LaunchMode.externalApplication,
+                );
+              },
+            ),
+          ),
         );
       }
     }
@@ -451,5 +395,292 @@ class AppVersionService {
       if (rv < lv) return false;
     }
     return false;
+  }
+}
+
+class _InAppUpdateModal extends StatefulWidget {
+  final String remoteVer;
+  final String notes;
+  final String? apkDownloadUrl;
+  final String htmlUrl;
+  final SharedPreferences prefs;
+
+  const _InAppUpdateModal({
+    required this.remoteVer,
+    required this.notes,
+    required this.apkDownloadUrl,
+    required this.htmlUrl,
+    required this.prefs,
+  });
+
+  @override
+  State<_InAppUpdateModal> createState() => _InAppUpdateModalState();
+}
+
+class _InAppUpdateModalState extends State<_InAppUpdateModal> {
+  bool _downloading = false;
+  double _progress = 0.0;
+  String _statusText = '';
+  String? _readyApkPath;
+  http.Client? _activeClient;
+
+  @override
+  void dispose() {
+    _activeClient?.close();
+    super.dispose();
+  }
+
+  Future<bool> _streamDownloadSingleUrl(
+    String url,
+    String savePath,
+    String routeLabel,
+  ) async {
+    final client = http.Client();
+    _activeClient = client;
+    IOSink? sink;
+    try {
+      final req = http.Request('GET', Uri.parse(url));
+      req.headers['User-Agent'] = 'Buxiangshangke-Updater/1.2.0';
+      final resp = await client
+          .send(req)
+          .timeout(const Duration(seconds: 10));
+
+      if (resp.statusCode != 200) return false;
+      final total = resp.contentLength ?? 0;
+      final file = File(savePath);
+      if (file.existsSync()) await file.delete();
+      sink = file.openWrite();
+
+      int received = 0;
+      int lastUiMs = 0;
+      final sw = Stopwatch()..start();
+      List<int> headerBytes = [];
+
+      await for (final chunk in resp.stream.timeout(
+        const Duration(seconds: 15),
+      )) {
+        if (headerBytes.length < 2 && chunk.isNotEmpty) {
+          headerBytes.addAll(chunk.take(2 - headerBytes.length));
+          if (headerBytes.length >= 2 &&
+              (headerBytes[0] != 0x50 || headerBytes[1] != 0x4B)) {
+            // 非合法 ZIP/APK 头（可能是代理拦截返回的网页），立即判失败切换备用源
+            await sink.close();
+            return false;
+          }
+        }
+        sink.add(chunk);
+        received += chunk.length;
+
+        final nowMs = sw.elapsedMilliseconds;
+        if (mounted && (nowMs - lastUiMs >= 120 || received == total)) {
+          lastUiMs = nowMs;
+          final speedMbs = nowMs > 0
+              ? (received / 1048576.0) / (nowMs / 1000.0)
+              : 0.0;
+          final mbDone = (received / 1048576.0).toStringAsFixed(1);
+          final mbTot = total > 0 ? (total / 1048576.0).toStringAsFixed(1) : '?';
+          setState(() {
+            _progress = total > 0 ? (received / total).clamp(0.0, 1.0) : 0.0;
+            _statusText =
+                '$routeLabel · $mbDone/$mbTot MB (${speedMbs.toStringAsFixed(1)} MB/s)';
+          });
+        }
+      }
+      await sink.flush();
+      await sink.close();
+      sink = null;
+
+      final finalLen = await file.length();
+      return finalLen > 5 * 1024 * 1024;
+    } catch (_) {
+      try {
+        await sink?.close();
+      } catch (_) {}
+      return false;
+    } finally {
+      client.close();
+      if (_activeClient == client) _activeClient = null;
+    }
+  }
+
+  Future<void> _startDownloadAndInstall() async {
+    // 若已下载完成（例如刚授予安装权限回来），直接再次调起安装
+    if (_readyApkPath != null && File(_readyApkPath!).existsSync()) {
+      await _triggerInstall(_readyApkPath!);
+      return;
+    }
+
+    final rawApkUrl = widget.apkDownloadUrl;
+    if (rawApkUrl == null || rawApkUrl.isEmpty) {
+      await launchUrl(
+        Uri.parse(widget.htmlUrl),
+        mode: LaunchMode.externalApplication,
+      );
+      return;
+    }
+
+    setState(() {
+      _downloading = true;
+      _progress = 0.02;
+      _statusText = '正在连接加速网站下载...';
+    });
+
+    final tmpDir = await getTemporaryDirectory();
+    final savePath = '${tmpDir.path}/buxiangshangke_v${widget.remoteVer}.apk';
+
+    // 1. 先尝试从加速镜像网站下载
+    final mirrorUrl = 'https://ghfast.top/$rawApkUrl';
+    bool ok = await _streamDownloadSingleUrl(
+      mirrorUrl,
+      savePath,
+      '加速网站下载中',
+    );
+
+    // 2. 若加速网站超时或异常，自动回退至 GitHub 官方源下载
+    if (!ok && mounted) {
+      setState(() {
+        _progress = 0.02;
+        _statusText = '加速线路受限，已切换至 GitHub 下载...';
+      });
+      ok = await _streamDownloadSingleUrl(
+        rawApkUrl,
+        savePath,
+        'GitHub 下载中',
+      );
+    }
+
+    if (!mounted) return;
+
+    if (!ok) {
+      setState(() {
+        _downloading = false;
+        _statusText = '内置下载受网络阻断，正为您打开下载页...';
+      });
+      await launchUrl(
+        Uri.parse(AppVersionService.landingPageUrl),
+        mode: LaunchMode.externalApplication,
+      );
+      return;
+    }
+
+    setState(() {
+      _downloading = false;
+      _progress = 1.0;
+      _readyApkPath = savePath;
+      _statusText = '下载完成，正在拉起覆盖安装...';
+    });
+    await _triggerInstall(savePath);
+  }
+
+  Future<void> _triggerInstall(String path) async {
+    try {
+      final res = await NotificationAndWidgetService.installDownloadedApk(path);
+      if (!mounted) return;
+      if (res == 'NEED_PERMISSION') {
+        setState(() {
+          _statusText = '请开启「允许安装未知应用」后点击下方按钮直接安装（无需重下）';
+        });
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _statusText = '调起安装器失败：$e';
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+
+    return GlassModalCard(
+      icon: Icons.system_update_rounded,
+      title: '发现新版本',
+      badgeText: 'v${widget.remoteVer}',
+      subtitle: '内置直装升级 · 免重新登录保留全部数据',
+      bottomArea: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          FilledButton(
+            onPressed: _downloading ? null : _startDownloadAndInstall,
+            child: Text(
+              _downloading
+                  ? '正在下载 (${(_progress * 100).round()}%)'
+                  : (_readyApkPath != null ? '继续安装' : '立即更新'),
+              style: const TextStyle(fontWeight: FontWeight.w800),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton(
+                  onPressed: _downloading
+                      ? null
+                      : () async {
+                          await widget.prefs.setString(
+                            AppVersionService._kIgnoredRemoteVersion,
+                            widget.remoteVer,
+                          );
+                          if (context.mounted) Navigator.of(context).pop();
+                        },
+                  child: const Text('跳过此版本', style: TextStyle(fontSize: 12.5)),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: OutlinedButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  child: const Text('下次再说', style: TextStyle(fontSize: 12.5)),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+      child: SingleChildScrollView(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(13),
+              decoration: BoxDecoration(
+                color: scheme.surfaceContainerHighest.withValues(alpha: 0.42),
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(
+                  color: scheme.outlineVariant.withValues(alpha: 0.25),
+                ),
+              ),
+              child: Text(
+                widget.notes,
+                style: const TextStyle(fontSize: 12.6, height: 1.5),
+              ),
+            ),
+            if (_downloading || _statusText.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Text(
+                _statusText,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700,
+                  color: scheme.primary,
+                ),
+              ),
+              const SizedBox(height: 6),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(999),
+                child: LinearProgressIndicator(
+                  value: _progress > 0 ? _progress : null,
+                  minHeight: 7,
+                  backgroundColor: scheme.surfaceContainerHighest,
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
   }
 }

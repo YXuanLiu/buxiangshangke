@@ -4,12 +4,24 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <application
         android:label="不想上课"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
         android:usesCleartextTraffic="true">
+
+        <!-- FileProvider 供内置下载更新器调起系统安装器覆盖升级 -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
 
         <!-- 主 Activity 保持常驻启用（不挂 LAUNCHER，供桌面小组件与通知点击拉起） -->
         <activity
@@ -106,7 +118,7 @@
             </intent-filter>
         </activity-alias>
 
-        <!-- 桌面课程与每日名句小组件 -->
+        <!-- 桌面小组件 1：今日课程与每日名句 -->
         <receiver
             android:name=".CourseAppWidgetProvider"
             android:exported="true"
@@ -121,6 +133,24 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/course_widget_info" />
+        </receiver>
+
+        <!-- 桌面小组件 2：待办备忘录与重要日程倒数日 -->
+        <receiver
+            android:name=".MemoCountdownWidgetProvider"
+            android:exported="true"
+            android:label="不想上课 · 待办与倒数">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="edu.fjut.schedule.buxiangshangke.ACTION_REFRESH_MEMO_WIDGET" />
+                <action android:name="edu.fjut.schedule.buxiangshangke.ACTION_COMPLETE_MEMO" />
+                <action android:name="android.intent.action.DATE_CHANGED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/memo_widget_info" />
         </receiver>
 
         <receiver

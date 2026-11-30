@@ -6,6 +6,7 @@ import '../theme/app_theme.dart';
 import '../widgets/course_detail_sheet.dart';
 import '../widgets/dynamic_background.dart';
 import 'login_screen.dart';
+import 'memo_countdown_screen.dart';
 
 class HomeScreen extends StatelessWidget {
   final AppController controller;
@@ -104,14 +105,16 @@ class HomeScreen extends StatelessWidget {
 
     final headerWidget = _buildHeader(context, now, curWeek, cardAlpha);
     final quoteCard = _buildQuoteCard(context, quote, cardAlpha);
-    final holidayBar = _buildVacationProgressCard(
+    final holidayBar = _buildVacationAndCountdownSection(
       context,
+      now: now,
       curWeek: curWeek,
       totalWeeks: totalWeeks,
       daysToVacation: daysToVacation,
       progress: progressRatio,
       cardAlpha: cardAlpha,
     );
+    final memoCompactCard = _buildCompactMemoCard(context, cardAlpha);
     final todaySection = _buildTodayCoursesSection(
       context,
       todayCourses: todayCourses,
@@ -156,6 +159,8 @@ class HomeScreen extends StatelessWidget {
                           quoteCard,
                           const SizedBox(height: 12),
                           holidayBar,
+                          const SizedBox(height: 10),
+                          memoCompactCard,
                           if (upcomingExams.isNotEmpty) ...[
                             const SizedBox(height: 14),
                             examSection,
@@ -179,6 +184,8 @@ class HomeScreen extends StatelessWidget {
               quoteCard,
               const SizedBox(height: 10),
               holidayBar,
+              const SizedBox(height: 10),
+              memoCompactCard,
               const SizedBox(height: 16),
               todaySection,
               if (upcomingExams.isNotEmpty) ...[
@@ -419,8 +426,9 @@ class HomeScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildVacationProgressCard(
+  Widget _buildVacationAndCountdownSection(
     BuildContext context, {
+    required DateTime now,
     required int curWeek,
     required int totalWeeks,
     required int daysToVacation,
@@ -428,53 +436,320 @@ class HomeScreen extends StatelessWidget {
     required double cardAlpha,
   }) {
     final scheme = Theme.of(context).colorScheme;
-    final label = daysToVacation > 0
-        ? '距离放假还有 $daysToVacation 天'
-        : '本学期教学周已圆满结束，假期快乐~';
-    return GlassCard(
-      opacityOverride: cardAlpha,
-      padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 10),
-      borderRadius: 15,
-      child: Row(
-        children: [
-          Icon(Icons.beach_access_rounded, size: 17, color: scheme.primary),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      label,
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        color: scheme.onSurface,
+    final activeCountdowns = controller.sortedActiveCountdowns;
+
+    if (activeCountdowns.isEmpty) {
+      final label = daysToVacation > 0
+          ? '距离放假还有 $daysToVacation 天'
+          : '本学期已圆满结束~';
+      return GlassCard(
+        opacityOverride: cardAlpha,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        borderRadius: 16,
+        onTap: () => Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) =>
+                MemoCountdownScreen(controller: controller, initialTab: 1),
+          ),
+        ),
+        child: Row(
+          children: [
+            Icon(Icons.beach_access_rounded, size: 17, color: scheme.primary),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        label,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: scheme.onSurface,
+                        ),
                       ),
-                    ),
-                    Text(
-                      '学期进度 $curWeek/$totalWeeks 周',
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: scheme.onSurfaceVariant,
+                      Text(
+                        '$curWeek/$totalWeeks周 · +重要日程',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: scheme.primary,
+                        ),
                       ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 5),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(6),
-                  child: LinearProgressIndicator(
-                    value: progress,
-                    minHeight: 5,
-                    backgroundColor: scheme.primary.withValues(alpha: 0.14),
+                    ],
                   ),
-                ),
-              ],
+                  const SizedBox(height: 5),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(6),
+                    child: LinearProgressIndicator(
+                      value: progress,
+                      minHeight: 5,
+                      backgroundColor: scheme.primary.withValues(alpha: 0.14),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    // 有自定义倒数日时，左右双胶囊并排简略展示「放假进度」与「最近/置顶倒数日」
+    final topCd = activeCountdowns.first;
+    final cdDays = topCd.daysRemaining(now);
+    final extraCount = activeCountdowns.length - 1;
+
+    return IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(
+            child: GlassCard(
+              opacityOverride: cardAlpha,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              borderRadius: 16,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    '距离学期放假',
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    daysToVacation > 0 ? '还有 $daysToVacation 天' : '假期愉快',
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w900,
+                      color: scheme.primary,
+                    ),
+                  ),
+                  const SizedBox(height: 5),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(5),
+                    child: LinearProgressIndicator(
+                      value: progress,
+                      minHeight: 4.5,
+                      backgroundColor: scheme.primary.withValues(alpha: 0.14),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: GlassCard(
+              opacityOverride: cardAlpha,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              borderRadius: 16,
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => MemoCountdownScreen(
+                    controller: controller,
+                    initialTab: 1,
+                  ),
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          '距离 ${topCd.title}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: scheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                      Icon(
+                        Icons.chevron_right_rounded,
+                        size: 15,
+                        color: scheme.primary,
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    cdDays == 0 ? '就在今天！' : '还有 $cdDays 天',
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w900,
+                      color: scheme.tertiary,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    extraCount > 0
+                        ? '${topCd.formattedDate} · 另$extraCount项'
+                        : topCd.formattedDate,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 10.5,
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 主页简略展示近期未完成待办备忘（支持直接勾选完成或点入完整备忘录）
+  Widget _buildCompactMemoCard(BuildContext context, double cardAlpha) {
+    final scheme = Theme.of(context).colorScheme;
+    final pending = controller.sortedPendingMemos;
+
+    if (pending.isEmpty) {
+      return GlassCard(
+        opacityOverride: cardAlpha,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+        borderRadius: 15,
+        onTap: () => Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) =>
+                MemoCountdownScreen(controller: controller, initialTab: 0),
+          ),
+        ),
+        child: Row(
+          children: [
+            Icon(Icons.edit_note_rounded, size: 18, color: scheme.primary),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                '随手待办备忘 · 点此记一条作业或提醒事项',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: scheme.onSurfaceVariant,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ),
+            Icon(
+              Icons.add_circle_outline_rounded,
+              size: 16,
+              color: scheme.primary,
+            ),
+          ],
+        ),
+      );
+    }
+
+    final previewItems = pending.take(2).toList();
+    return GlassCard(
+      opacityOverride: cardAlpha,
+      padding: const EdgeInsets.fromLTRB(13, 9, 12, 9),
+      borderRadius: 16,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.checklist_rounded, size: 16, color: scheme.primary),
+              const SizedBox(width: 6),
+              Text(
+                '待办备忘（${pending.length} 项未完成）',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w800,
+                  color: scheme.primary,
+                ),
+              ),
+              const Spacer(),
+              InkWell(
+                borderRadius: BorderRadius.circular(8),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => MemoCountdownScreen(
+                      controller: controller,
+                      initialTab: 0,
+                    ),
+                  ),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 4,
+                    vertical: 2,
+                  ),
+                  child: Text(
+                    pending.length > 2 ? '查看全部 ›' : '管理 / +记一条 ›',
+                    style: TextStyle(
+                      fontSize: 11.2,
+                      fontWeight: FontWeight.w700,
+                      color: scheme.primary,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          ...previewItems.map((m) {
+            return InkWell(
+              borderRadius: BorderRadius.circular(8),
+              onTap: () => controller.toggleMemoDone(m.id),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 3.5),
+                child: Row(
+                  children: [
+                    SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: Checkbox(
+                        value: m.isDone,
+                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        visualDensity: VisualDensity.compact,
+                        onChanged: (_) => controller.toggleMemoDone(m.id),
+                      ),
+                    ),
+                    const SizedBox(width: 7),
+                    Expanded(
+                      child: Text(
+                        m.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                          color: scheme.onSurface,
+                        ),
+                      ),
+                    ),
+                    if (m.dueLabel.isNotEmpty) ...[
+                      const SizedBox(width: 6),
+                      Text(
+                        m.dueLabel,
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: scheme.primary,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            );
+          }),
         ],
       ),
     );

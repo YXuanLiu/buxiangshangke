@@ -17,6 +17,8 @@ class LocalStorageService {
   static const _kPartnerBundle = 'fjut_partner_bundle_v1';
   static const _kPartnerList = 'fjut_partner_list_v2';
   static const _kKnownGradeKeys = 'fjut_known_grade_keys_v1';
+  static const _kMemos = 'fjut_memos_v1';
+  static const _kCountdowns = 'fjut_countdowns_v1';
 
   static const _secUsername = 'fjut_sec_username';
   static const _secPassword = 'fjut_sec_password';
@@ -222,6 +224,48 @@ class LocalStorageService {
     await prefs.setString(
       _kPartnerList,
       jsonEncode(list.map((e) => e.toJson()).toList()),
+    );
+  }
+
+  List<MemoItem> loadMemos() {
+    final raw = prefs.getString(_kMemos);
+    if (raw == null || raw.isEmpty) return const [];
+    try {
+      final list = jsonDecode(raw) as List<dynamic>;
+      return list
+          .whereType<Map<String, dynamic>>()
+          .map(MemoItem.fromJson)
+          .toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Future<void> saveMemos(List<MemoItem> memos) async {
+    await prefs.setString(
+      _kMemos,
+      jsonEncode(memos.map((e) => e.toJson()).toList()),
+    );
+  }
+
+  List<CountdownItem> loadCountdowns() {
+    final raw = prefs.getString(_kCountdowns);
+    if (raw == null || raw.isEmpty) return const [];
+    try {
+      final list = jsonDecode(raw) as List<dynamic>;
+      return list
+          .whereType<Map<String, dynamic>>()
+          .map(CountdownItem.fromJson)
+          .toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Future<void> saveCountdowns(List<CountdownItem> items) async {
+    await prefs.setString(
+      _kCountdowns,
+      jsonEncode(items.map((e) => e.toJson()).toList()),
     );
   }
 

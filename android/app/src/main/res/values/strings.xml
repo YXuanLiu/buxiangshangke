@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="widget_desc">不想上课 · 今日课程与每日英语名句</string>
+    <string name="widget_desc">不想上课 · 今日课程与每日名句</string>
+    <string name="memo_widget_desc">不想上课 · 待办备忘录与重要日程倒数日</string>
 </resources>

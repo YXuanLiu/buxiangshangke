@@ -3,8 +3,9 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import '../state/app_controller.dart';
+import 'glass_modal.dart';
 
-/// App 内置建议反馈对话框（对外仅显示此提交框，每人每 3 天限发 1 条；完整留言板网页仅对站长本机开放）
+/// App 内置建议反馈毛玻璃对话框（每人每 3 天限发 1 条；完整留言板网页仅对站长本机开放）
 Future<void> showFeedbackSubmitDialog(
   BuildContext context,
   AppController controller,
@@ -13,7 +14,7 @@ Future<void> showFeedbackSubmitDialog(
   final textCtrl = TextEditingController();
   bool submitting = false;
 
-  await showDialog<void>(
+  await showGlassDialog<void>(
     context: context,
     builder: (ctx) {
       return StatefulBuilder(
@@ -38,7 +39,7 @@ Future<void> showFeedbackSubmitDialog(
 
             setDialogState(() => submitting = true);
             try {
-              final endpoint = await _resolveFeedbackServerUrl(controller);
+              final endpoint = await _resolveFeedbackServerUrl();
               final studentHash = sha256
                   .convert(utf8.encode('fjut_bxsk_v1_$sid'))
                   .toString();
@@ -48,8 +49,9 @@ Future<void> showFeedbackSubmitDialog(
               if (sid.length >= 3 && RegExp(r'^\d{3}').hasMatch(sid)) {
                 grade = '20${sid.substring(1, 3)}';
               } else {
-                final m = RegExp(r'(\d{2})\d{2}$')
-                    .firstMatch(controller.profile.className);
+                final m = RegExp(
+                  r'(\d{2})\d{2}$',
+                ).firstMatch(controller.profile.className);
                 if (m != null) grade = '20${m.group(1)}';
               }
 
@@ -78,9 +80,9 @@ Future<void> showFeedbackSubmitDialog(
                   jsonDecode(utf8.decode(resp.bodyBytes)) as Map<String, dynamic>;
               final msg = (resMap['message'] ?? '已提交').toString();
               if (ctx.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(content: Text(msg)),
-                );
+                ScaffoldMessenger.of(
+                  context,
+                ).showSnackBar(SnackBar(content: Text(msg)));
                 if (resp.statusCode == 200 && resMap['ok'] == true) {
                   Navigator.of(ctx).pop();
                 }
@@ -98,50 +100,10 @@ Future<void> showFeedbackSubmitDialog(
             }
           }
 
-          return AlertDialog(
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(24),
-            ),
-            title: Row(
-              children: [
-                Icon(Icons.rate_review_outlined, color: scheme.primary),
-                const SizedBox(width: 8),
-                const Expanded(
-                  child: Text(
-                    '建议与问题反馈',
-                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
-                  ),
-                ),
-              ],
-            ),
-            content: SizedBox(
-              width: 400,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    '遇到 Bug 或有想要的新功能都可以留言给开发者（为防刷屏，每人每 3 天限提交 1 条）：',
-                    style: TextStyle(
-                      fontSize: 12.2,
-                      color: scheme.onSurfaceVariant,
-                      height: 1.4,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: textCtrl,
-                    enabled: !submitting,
-                    minLines: 3,
-                    maxLines: 5,
-                    maxLength: 500,
-                    decoration: const InputDecoration(
-                      hintText: '请描述您的建议、机型或遇到的问题细节...',
-                    ),
-                  ),
-                ],
-              ),
-            ),
+          return GlassModalCard(
+            icon: Icons.rate_review_rounded,
+            title: '建议与问题反馈',
+            subtitle: '每人每 3 天限提交 1 条 · 开发者直收',
             actions: [
               TextButton(
                 onPressed: submitting ? null : () => Navigator.of(ctx).pop(),
@@ -159,6 +121,31 @@ Future<void> showFeedbackSubmitDialog(
                 label: Text(submitting ? '正在发送...' : '提交反馈'),
               ),
             ],
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '遇到 Bug 或有想要的新功能都可以留言给开发者：',
+                  style: TextStyle(
+                    fontSize: 12.2,
+                    color: scheme.onSurfaceVariant,
+                    height: 1.4,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: textCtrl,
+                  enabled: !submitting,
+                  minLines: 3,
+                  maxLines: 5,
+                  maxLength: 500,
+                  decoration: const InputDecoration(
+                    hintText: '请描述您的建议、机型或遇到的问题细节...',
+                  ),
+                ),
+              ],
+            ),
           );
         },
       );
@@ -166,9 +153,9 @@ Future<void> showFeedbackSubmitDialog(
   );
 }
 
-Future<String> _resolveFeedbackServerUrl(AppController controller) async {
+Future<String> _resolveFeedbackServerUrl() async {
   const defaultTunnel =
-      'https://thinkpad-thus-increased-scholars.trycloudflare.com';
+      'https://prospects-factory-liberty-latex.trycloudflare.com';
   const configUrls = [
     'https://ghfast.top/https://raw.githubusercontent.com/YXuanLiu/buxiangshangke/main/server_endpoint.json',
     'https://raw.githubusercontent.com/YXuanLiu/buxiangshangke/main/server_endpoint.json',

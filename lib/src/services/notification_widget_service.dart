@@ -6,11 +6,13 @@ import 'package:timezone/timezone.dart' as tz;
 import '../data/quotes_data.dart';
 import '../models/models.dart';
 import '../theme/app_theme.dart';
+import '../utils/room_shortener.dart';
 
 /// 负责驱动：
-/// 1. 安卓桌面小组件实时刷新（同步课程与每日名句）
+/// 1. 安卓双桌面小组件实时刷新（课程名句微件 + 待办倒数微件）
 /// 2. 成绩出分手机任务栏通知推送
-/// 3. 上课前 15 分钟、考试前一天 20:00 的本地定时通知提醒
+/// 3. 精细化课前提醒（支持按课程/单节课勾选、自定义提前分钟数、响铃/静音独立通道）与考前一天提醒
+/// 4. 调起原生 FileProvider 覆盖安装 APK
 class NotificationAndWidgetService {
   static const MethodChannel _widgetChannel = MethodChannel(
     'edu.fjut.schedule/widget',
@@ -45,7 +47,7 @@ class NotificationAndWidgetService {
     return granted ?? true;
   }
 
-  /// 将当日名句及真实出处写入 SharedPreferences 并通知安卓桌面小组件立即重绘
+  /// 将当日名句写入 SharedPreferences 并通知全部安卓桌面小组件重绘
   Future<void> syncDesktopWidget({
     required SharedPreferences prefs,
     required DailyQuote quote,
@@ -59,6 +61,10 @@ class NotificationAndWidgetService {
     await prefs.setString('fjut_widget_quote_date', dateStr);
     await prefs.setString('fjut_widget_quote_en', quote.primaryText);
     await prefs.setString('fjut_widget_quote_zh', subLine);
+    await refreshWidgetsOnly();
+  }
+
+  Future<void> refreshWidgetsOnly() async {
     try {
       await _widgetChannel.invokeMethod('updateWidget');
     } catch (_) {}
@@ -69,6 +75,15 @@ class NotificationAndWidgetService {
     try {
       await _widgetChannel.invokeMethod('setLauncherIcon', {'key': iconKey});
     } catch (_) {}
+  }
+
+  /// 调起安卓原生系统安装器安装已下载的 APK（返回 LAUNCHED 或 NEED_PERMISSION）
+  static Future<String> installDownloadedApk(String apkPath) async {
+    final res = await _widgetChannel.invokeMethod<String>(
+      'installApk',
+      {'path': apkPath},
+    );
+    return res ?? 'LAUNCHED';
   }
 
   /// 发送新成绩出分任务栏通知
@@ -104,26 +119,40 @@ class NotificationAndWidgetService {
     );
   }
 
-  /// 发送一条测试通知，便于用户确认通知栏权限正常
-  Future<void> sendTestNotification() async {
+  /// 发送一条测试通知（跟随当前响铃/静音偏好）
+  Future<void> sendTestNotification({bool playSound = true}) async {
     await init();
     await requestPermissionIfNeeded();
-    const androidDetails = AndroidNotificationDetails(
-      'fjut_grade_alerts',
-      '新成绩出分提醒',
-      channelDescription: '当教务系统发布新的课程成绩时在通知栏提醒',
-      importance: Importance.max,
-      priority: Priority.high,
-    );
+    final androidDetails = playSound
+        ? const AndroidNotificationDetails(
+            'fjut_class_ring_v2',
+            '课前响铃提醒',
+            channelDescription: '上课前响铃与震动提醒',
+            importance: Importance.max,
+            priority: Priority.high,
+            playSound: true,
+            enableVibration: true,
+          )
+        : const AndroidNotificationDetails(
+            'fjut_class_silent_v2',
+            '课前静音提醒',
+            channelDescription: '上课前静默通知栏提醒（不响铃）',
+            importance: Importance.defaultImportance,
+            priority: Priority.defaultPriority,
+            playSound: false,
+            enableVibration: false,
+          );
     await _fln.show(
       id: 9099,
-      title: '不想上课 · 通知通道正常',
-      body: '当新成绩发布或开启课前提醒时，您会在任务栏收到这样的通知~',
-      notificationDetails: const NotificationDetails(android: androidDetails),
+      title: playSound ? '不想上课 · 响铃提醒测试' : '不想上课 · 静音提醒测试',
+      body: playSound
+          ? '当前已开启响铃发声，课前将按设定时间准时提醒您~'
+          : '当前为静音通知模式，仅在任务栏显示而不发出铃声~',
+      notificationDetails: NotificationDetails(android: androidDetails),
     );
   }
 
-  /// 根据开关状态，自动重排未来 7 天内的课前 15 分钟提醒与考前一天提醒
+  /// 根据精细化规则重排未来 7 天内的课前提醒与考前一天提醒
   Future<void> rescheduleAcademicReminders({
     required ThemeSettings settings,
     required StudentProfile profile,
@@ -142,16 +171,32 @@ class NotificationAndWidgetService {
     final now = DateTime.now();
     int nextId = 1000;
 
-    // 1. 未来 7 天课前 15 分钟通知
+    // 1. 未来 7 天精细化课前提醒（支持按单节课过滤 + 自定义分钟 + 响铃/静音分通道）
     if (settings.notifyUpcomingClass && courses.isNotEmpty) {
-      const classDetails = NotificationDetails(
-        android: AndroidNotificationDetails(
-          'fjut_class_reminders',
-          '上课前提醒',
-          channelDescription: '每节课开始前 15 分钟提醒课程与教室',
-          importance: Importance.high,
-          priority: Priority.high,
-        ),
+      final leadMinutes = settings.classRemindMinutes.clamp(1, 180);
+      final ring = settings.classRemindRing;
+      final mutedIds = settings.mutedRemindCourseIds;
+
+      final classDetails = NotificationDetails(
+        android: ring
+            ? const AndroidNotificationDetails(
+                'fjut_class_ring_v2',
+                '课前响铃提醒',
+                channelDescription: '上课前响铃与震动提醒课程与教室',
+                importance: Importance.max,
+                priority: Priority.high,
+                playSound: true,
+                enableVibration: true,
+              )
+            : const AndroidNotificationDetails(
+                'fjut_class_silent_v2',
+                '课前静音提醒',
+                channelDescription: '上课前静默通知栏提醒（不响铃）',
+                importance: Importance.defaultImportance,
+                priority: Priority.defaultPriority,
+                playSound: false,
+                enableVibration: false,
+              ),
       );
 
       for (int dayOffset = 0; dayOffset < 7; dayOffset++) {
@@ -160,7 +205,10 @@ class NotificationAndWidgetService {
         );
         final week = profile.computeCurrentWeek(date);
         final dayCourses = courses.where(
-          (c) => c.isInWeek(week) && c.weekday == date.weekday,
+          (c) =>
+              c.isInWeek(week) &&
+              c.weekday == date.weekday &&
+              !mutedIds.contains(c.id),
         );
         for (final c in dayCourses) {
           final p = periods.firstWhere(
@@ -178,15 +226,18 @@ class NotificationAndWidgetService {
             int.tryParse(parts[0]) ?? 8,
             int.tryParse(parts[1]) ?? 20,
           );
-          final remindTime = classStart.subtract(const Duration(minutes: 15));
-          if (remindTime.isAfter(now) && nextId < 1120) {
+          final remindTime = classStart.subtract(
+            Duration(minutes: leadMinutes),
+          );
+          if (remindTime.isAfter(now) && nextId < 1150) {
+            final shortRoom = RoomShortener.shorten(c.room);
             try {
               await _fln.zonedSchedule(
                 id: nextId++,
-                title: '15分钟后上课：${c.name}',
+                title: '$leadMinutes分钟后上课：${c.name}',
                 body: [
                   '${p.start} 第${c.startPeriod}-${c.endPeriod}节',
-                  if (c.room.isNotEmpty) '教室：${c.room}',
+                  if (shortRoom.isNotEmpty) '@$shortRoom',
                   if (c.teacher.isNotEmpty) c.teacher,
                 ].join(' · '),
                 scheduledDate: tz.TZDateTime.from(remindTime, tz.local),

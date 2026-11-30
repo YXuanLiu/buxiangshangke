@@ -22,6 +22,8 @@ class AppController extends ChangeNotifier {
   List<ExamItem> _exams;
   List<GradeItem> _grades;
   List<PartnerScheduleBundle> _partnerList;
+  List<MemoItem> _memos;
+  List<CountdownItem> _countdowns;
 
   String _username = '';
   String _password = '';
@@ -46,7 +48,9 @@ class AppController extends ChangeNotifier {
         _periods = storage.loadPeriods(),
         _exams = storage.loadExams(),
         _grades = storage.loadGrades(),
-        _partnerList = storage.loadPartnerList() {
+        _partnerList = storage.loadPartnerList(),
+        _memos = storage.loadMemos(),
+        _countdowns = storage.loadCountdowns() {
     _selectedWeek = _profile.computeCurrentWeek(DateTime.now());
     syncEngine.onStatusUpdate = (msg) {
       _syncMessage = msg;
@@ -62,6 +66,27 @@ class AppController extends ChangeNotifier {
   List<ExamItem> get exams => _exams;
   List<GradeItem> get grades => _grades;
   List<PartnerScheduleBundle> get partnerList => _partnerList;
+  List<MemoItem> get memos => _memos;
+  List<CountdownItem> get countdowns => _countdowns;
+
+  List<MemoItem> get sortedPendingMemos {
+    final list = _memos.where((m) => !m.isDone).toList()
+      ..sort((a, b) {
+        if (a.isPinned != b.isPinned) return a.isPinned ? -1 : 1;
+        return b.createdAtMs.compareTo(a.createdAtMs);
+      });
+    return list;
+  }
+
+  List<CountdownItem> get sortedActiveCountdowns {
+    final now = DateTime.now();
+    final list = _countdowns.where((c) => c.daysRemaining(now) >= 0).toList()
+      ..sort((a, b) {
+        if (a.isPinned != b.isPinned) return a.isPinned ? -1 : 1;
+        return a.daysRemaining(now).compareTo(b.daysRemaining(now));
+      });
+    return list;
+  }
 
   PartnerScheduleBundle? get activeViewingPartner {
     final idx = _viewingPartnerIndex;
@@ -366,7 +391,14 @@ class AppController extends ChangeNotifier {
   Future<void> updateThemeSettings(ThemeSettings next) async {
     final reminderChanged =
         next.notifyUpcomingClass != _themeSettings.notifyUpcomingClass ||
-        next.notifyUpcomingExam != _themeSettings.notifyUpcomingExam;
+        next.notifyUpcomingExam != _themeSettings.notifyUpcomingExam ||
+        next.classRemindMinutes != _themeSettings.classRemindMinutes ||
+        next.classRemindRing != _themeSettings.classRemindRing ||
+        next.mutedRemindCourseIds.length !=
+            _themeSettings.mutedRemindCourseIds.length ||
+        !next.mutedRemindCourseIds.containsAll(
+          _themeSettings.mutedRemindCourseIds,
+        );
     final iconChanged = next.launcherIconKey != _themeSettings.launcherIconKey;
 
     _themeSettings = next;
@@ -384,6 +416,102 @@ class AppController extends ChangeNotifier {
         exams: _exams,
       );
     }
+    notifyListeners();
+  }
+
+  /// 从桌面小组件勾选完成后回到前台时同步刷新内存待办列表
+  Future<void> reloadMemosFromDisk() async {
+    await storage.prefs.reload();
+    _memos = storage.loadMemos();
+    _countdowns = storage.loadCountdowns();
+    notifyListeners();
+  }
+
+  Future<void> addMemo({
+    required String title,
+    String dueLabel = '',
+    bool isPinned = false,
+  }) async {
+    final item = MemoItem(
+      id: 'm_${DateTime.now().microsecondsSinceEpoch}',
+      title: title.trim(),
+      dueLabel: dueLabel.trim(),
+      isDone: false,
+      isPinned: isPinned,
+      createdAtMs: DateTime.now().millisecondsSinceEpoch,
+    );
+    _memos = [item, ..._memos];
+    await storage.saveMemos(_memos);
+    await notifyWidget.refreshWidgetsOnly();
+    notifyListeners();
+  }
+
+  Future<void> toggleMemoDone(String id) async {
+    _memos = _memos
+        .map((m) => m.id == id ? m.copyWith(isDone: !m.isDone) : m)
+        .toList();
+    await storage.saveMemos(_memos);
+    await notifyWidget.refreshWidgetsOnly();
+    notifyListeners();
+  }
+
+  Future<void> toggleMemoPin(String id) async {
+    _memos = _memos
+        .map((m) => m.id == id ? m.copyWith(isPinned: !m.isPinned) : m)
+        .toList();
+    await storage.saveMemos(_memos);
+    await notifyWidget.refreshWidgetsOnly();
+    notifyListeners();
+  }
+
+  Future<void> deleteMemo(String id) async {
+    _memos = _memos.where((m) => m.id != id).toList();
+    await storage.saveMemos(_memos);
+    await notifyWidget.refreshWidgetsOnly();
+    notifyListeners();
+  }
+
+  Future<void> clearCompletedMemos() async {
+    _memos = _memos.where((m) => !m.isDone).toList();
+    await storage.saveMemos(_memos);
+    await notifyWidget.refreshWidgetsOnly();
+    notifyListeners();
+  }
+
+  Future<void> addCountdown({
+    required String title,
+    required DateTime targetDate,
+    bool isPinned = false,
+  }) async {
+    final nextList = isPinned
+        ? _countdowns.map((c) => c.copyWith(isPinned: false)).toList()
+        : [..._countdowns];
+    final item = CountdownItem(
+      id: 'cd_${DateTime.now().microsecondsSinceEpoch}',
+      title: title.trim(),
+      targetDate: DateTime(targetDate.year, targetDate.month, targetDate.day),
+      isPinned: isPinned,
+    );
+    _countdowns = [item, ...nextList];
+    await storage.saveCountdowns(_countdowns);
+    await notifyWidget.refreshWidgetsOnly();
+    notifyListeners();
+  }
+
+  Future<void> toggleCountdownPin(String id) async {
+    _countdowns = _countdowns.map((c) {
+      if (c.id == id) return c.copyWith(isPinned: !c.isPinned);
+      return c.copyWith(isPinned: false);
+    }).toList();
+    await storage.saveCountdowns(_countdowns);
+    await notifyWidget.refreshWidgetsOnly();
+    notifyListeners();
+  }
+
+  Future<void> deleteCountdown(String id) async {
+    _countdowns = _countdowns.where((c) => c.id != id).toList();
+    await storage.saveCountdowns(_countdowns);
+    await notifyWidget.refreshWidgetsOnly();
     notifyListeners();
   }
 

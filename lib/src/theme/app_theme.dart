@@ -281,6 +281,18 @@ class AppThemes {
   }
 }
 
+enum SplashAnimStyle {
+  fuiHud('机能终端唤醒', '深空星尘 + 乱码解码 + 线框锁定扫描揭幕 (约1.3s)'),
+  twitterZoom('镂空穿透变焦', 'Twitter 经典回拉蓄力 + 透明取景窗穿透放大 (约0.9s)'),
+  telegramCascade('极速错层瀑布', 'Telegram 同底色流光圆环 + 6 层卡片弹簧级联 (约0.8s)'),
+  duolingoIsland('福理娘灵动收纳', '果冻弹跳俏皮眨眼 + 跃入顶部状态胶囊展开 (约1.1s)'),
+  none('无开屏动画', '零过渡直接进入主界面');
+
+  final String label;
+  final String subtitle;
+  const SplashAnimStyle(this.label, this.subtitle);
+}
+
 class ThemeSettings {
   final String presetKey;
   final int? customSeedValue;
@@ -297,14 +309,18 @@ class ThemeSettings {
   final double courseBlockSaturation; // 0.00 ~ 0.85，默认 0.28
   final double courseHueSpread; // 0.00 ~ 1.00，默认 0.20
 
-  // 通知提醒独立开关
+  // 通知提醒独立开关与精细化课前提醒参数
   final bool notifyNewGrades;
   final bool notifyUpcomingClass;
   final bool notifyUpcomingExam;
+  final int classRemindMinutes; // 提前多少分钟提醒，默认 15
+  final bool classRemindRing; // 是否响铃发声，默认 true
+  final Set<String> mutedRemindCourseIds; // 被单独关闭提醒的 CourseItem.id 集合
 
-  // 桌面图标与“我的”顶部自定义头像
+  // 桌面图标、“我的”顶部自定义头像与开屏动画方案
   final String launcherIconKey;
   final String? customAvatarPath;
+  final SplashAnimStyle splashStyle;
 
   const ThemeSettings({
     this.presetKey = 'teal',
@@ -322,8 +338,12 @@ class ThemeSettings {
     this.notifyNewGrades = true,
     this.notifyUpcomingClass = false,
     this.notifyUpcomingExam = true,
+    this.classRemindMinutes = 15,
+    this.classRemindRing = true,
+    this.mutedRemindCourseIds = const {},
     this.launcherIconKey = 'icon_default',
     this.customAvatarPath,
+    this.splashStyle = SplashAnimStyle.fuiHud,
   });
 
   Color get effectiveSeedColor => customSeedValue != null
@@ -348,9 +368,13 @@ class ThemeSettings {
     bool? notifyNewGrades,
     bool? notifyUpcomingClass,
     bool? notifyUpcomingExam,
+    int? classRemindMinutes,
+    bool? classRemindRing,
+    Set<String>? mutedRemindCourseIds,
     String? launcherIconKey,
     String? customAvatarPath,
     bool clearCustomAvatar = false,
+    SplashAnimStyle? splashStyle,
   }) {
     return ThemeSettings(
       presetKey: presetKey ?? this.presetKey,
@@ -371,9 +395,13 @@ class ThemeSettings {
       notifyNewGrades: notifyNewGrades ?? this.notifyNewGrades,
       notifyUpcomingClass: notifyUpcomingClass ?? this.notifyUpcomingClass,
       notifyUpcomingExam: notifyUpcomingExam ?? this.notifyUpcomingExam,
+      classRemindMinutes: classRemindMinutes ?? this.classRemindMinutes,
+      classRemindRing: classRemindRing ?? this.classRemindRing,
+      mutedRemindCourseIds: mutedRemindCourseIds ?? this.mutedRemindCourseIds,
       launcherIconKey: launcherIconKey ?? this.launcherIconKey,
       customAvatarPath:
           clearCustomAvatar ? null : (customAvatarPath ?? this.customAvatarPath),
+      splashStyle: splashStyle ?? this.splashStyle,
     );
   }
 
@@ -393,13 +421,19 @@ class ThemeSettings {
         'notifyNewGrades': notifyNewGrades,
         'notifyUpcomingClass': notifyUpcomingClass,
         'notifyUpcomingExam': notifyUpcomingExam,
+        'classRemindMinutes': classRemindMinutes,
+        'classRemindRing': classRemindRing,
+        'mutedRemindCourseIds': mutedRemindCourseIds.toList(),
         'launcherIconKey': launcherIconKey,
         'customAvatarPath': customAvatarPath,
+        'splashStyle': splashStyle.name,
       };
 
   factory ThemeSettings.fromJson(Map<String, dynamic> json) {
     final modeStr = (json['themeMode'] ?? 'system').toString();
     final bgStr = (json['bgType'] ?? 'wave').toString();
+    final splashStr = (json['splashStyle'] ?? 'fuiHud').toString();
+    final rawMuted = json['mutedRemindCourseIds'];
     return ThemeSettings(
       presetKey: (json['presetKey'] ?? 'teal').toString(),
       customSeedValue: (json['customSeedValue'] as num?)?.toInt(),
@@ -424,8 +458,18 @@ class ThemeSettings {
       notifyNewGrades: json['notifyNewGrades'] != false,
       notifyUpcomingClass: json['notifyUpcomingClass'] == true,
       notifyUpcomingExam: json['notifyUpcomingExam'] != false,
+      classRemindMinutes:
+          ((json['classRemindMinutes'] as num?)?.toInt() ?? 15).clamp(1, 180),
+      classRemindRing: json['classRemindRing'] != false,
+      mutedRemindCourseIds: rawMuted is List
+          ? rawMuted.map((e) => e.toString()).toSet()
+          : const {},
       launcherIconKey: (json['launcherIconKey'] ?? 'icon_default').toString(),
       customAvatarPath: json['customAvatarPath']?.toString(),
+      splashStyle: SplashAnimStyle.values.firstWhere(
+        (s) => s.name == splashStr,
+        orElse: () => SplashAnimStyle.fuiHud,
+      ),
     );
   }
 }
