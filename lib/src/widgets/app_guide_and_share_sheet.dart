@@ -3,39 +3,33 @@ import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
 import '../services/update_changelog_service.dart';
 
-/// 应用使用指南与欢迎宣传分享弹窗（精炼好懂、不臃肿）
 Future<void> showAppGuideSheet(BuildContext context) async {
   final scheme = Theme.of(context).colorScheme;
   const guideItems = <(IconData, String, String)>[
     (
       Icons.widgets_outlined,
-      '1. 怎么把课表放到手机/平板桌面？',
-      '在系统桌面双指捏合（或长按空白处）进入“小组件/微件”，找到「不想上课 · 今日课表」拖到桌面即可！支持自由拉伸尺寸，带今日课程与每日英语名句。',
+      '1. 怎么添加手机/平板桌面课表小组件？',
+      '在系统桌面双指捏合（或长按空白处）点“小组件/微件”，找到「不想上课 · 今日课表」拖到桌面即可，含今日课程与每日名句出处。',
+    ),
+    (
+      Icons.crop_rounded,
+      '2. 怎么换桌面图标、裁切头像与壁纸？',
+      '在“我的”点击左上角头像可自由裁切自定义头像；在“桌面图标与主题”中可一键切换 6 款内置图标（含 3 款娘化与 3 款极简非人物 Logo），选图片壁纸时也会自动弹出比例裁切框。',
+    ),
+    (
+      Icons.groups_2_outlined,
+      '3. 怎么用多人课表对比约小组会议？',
+      '打开“我的 → 多人课表”，最多可粘贴导入 8 位组员的课表口令，勾选本次参会成员即可一键找出“全员没课”的节次。',
     ),
     (
       Icons.palette_outlined,
-      '2. 怎么把课表方块调得更清透柔和？',
-      '在“我的 → 主题色彩与外观”里，可以直接拖动「课程透明度」「色彩饱和度」与「色差跨度」三条滑块。把色差拉到最低还能变成高级纯单色毛玻璃风！',
+      '4. 怎么微调课表方块透明度与饱和度？',
+      '在“我的 → 主题与课表配色微调”中拖动透明度、饱和度与色差滑块即可实时预览调整。',
     ),
     (
-      Icons.notifications_active_outlined,
-      '3. 怎么确保收到新成绩与上课通知？',
-      '在“我的 → 通知提醒”打开开关，并在手机系统设置中允许本软件“通知权限”（若希望锁屏后台准时响铃，可顺手开启自启动/省电无限制）。',
-    ),
-    (
-      Icons.people_outline_rounded,
-      '4. 怎么和室友/对象对比空闲课表？',
-      '打开“我的 → 双人课表”，点「复制我的口令」发给同学；再把同学发来的口令粘贴导入，就能一眼看到两人哪几节课同时没课，还能在周课表右上角菜单切换查看对方整周课表。',
-    ),
-    (
-      Icons.auto_fix_high_outlined,
-      '5. 一键好评与选课怎么用？',
-      '在“我的”顶部百宝箱点进「一键好评」，打开具体一门待评问卷后点右下角悬浮按钮即可自动勾选好评与评语（为安全起见不会替您点提交，核对无误后手点提交即可）。',
-    ),
-    (
-      Icons.system_update_alt_rounded,
-      '6. 升级新版需要卸载重登吗？',
-      '完全不需要！收到新版 APK 或在应用内点“检查更新”下载后，直接点击安装即可原地覆盖升级，账号密码、课表和视频壁纸全部保留。',
+      Icons.rate_review_outlined,
+      '5. 遇到问题怎么提建议或在线更新？',
+      '在“我的”底部点「建议与问题反馈」即可直达开发者（每 3 天可发 1 条）；收到新版安装包直接点击覆盖安装即可免重新登录升级。',
     ),
   ];
 
@@ -50,7 +44,7 @@ Future<void> showAppGuideSheet(BuildContext context) async {
     builder: (ctx) {
       return DraggableScrollableSheet(
         expand: false,
-        initialChildSize: 0.78,
+        initialChildSize: 0.76,
         minChildSize: 0.5,
         maxChildSize: 0.92,
         builder: (ctx, scrollCtrl) {
@@ -138,7 +132,7 @@ Future<void> showAppGuideSheet(BuildContext context) async {
                         ),
                         const SizedBox(width: 6),
                         Text(
-                          '如果喜欢这个软件，欢迎向同学宣传推荐！',
+                          '如果喜欢这个软件，欢迎宣传分享！',
                           style: TextStyle(
                             fontSize: 13.5,
                             fontWeight: FontWeight.w800,
@@ -149,10 +143,9 @@ Future<void> showAppGuideSheet(BuildContext context) async {
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      '「不想上课」无广告、不上传任何个人隐私，专为福建理工大学同学打磨。如果您觉得用起来清爽顺手，非常欢迎分享给室友、班级群或学弟学妹一起使用~',
+                      '无广告、不上传隐私，专为福理同学打磨。欢迎分享给室友与同学一起用~',
                       style: TextStyle(
                         fontSize: 12,
-                        height: 1.4,
                         color: scheme.onSurfaceVariant,
                       ),
                     ),
@@ -160,7 +153,7 @@ Future<void> showAppGuideSheet(BuildContext context) async {
                     FilledButton.tonalIcon(
                       onPressed: () => shareAppPromotion(ctx),
                       icon: const Icon(Icons.share_rounded, size: 17),
-                      label: const Text('一键分享推荐给福理同学'),
+                      label: const Text('一键复制精炼口令并分享'),
                     ),
                   ],
                 ),
@@ -173,18 +166,16 @@ Future<void> showAppGuideSheet(BuildContext context) async {
   );
 }
 
+/// 精炼简短的一键分享口令（附下载页地址并提示下拉下载 APK 安装，同时附备用发布页）
 Future<void> shareAppPromotion(BuildContext context) async {
-  final repoUrl = AppVersionService.githubRepo.startsWith('fjut-student/')
-      ? ''
-      : '\n下载与更新地址：https://github.com/${AppVersionService.githubRepo}/releases/latest';
-  final text =
-      '安利一个专为咱们福建理工大学做的宝藏课表 App「不想上课」！\n'
-      '直连学校 WebVPN 自动导课表、查考场座位、算成绩 GPA、查空教室、一键填评教，还带桌面小组件和自定义视频动态壁纸，手机和平板都巨丝滑无广告~$repoUrl';
+  const text =
+      '推荐咱们福理无广告课表 App「不想上课」（自动导课表/考场/成绩/空教室/小组件）：'
+      '${AppVersionService.landingPageUrl} （打开页面下拉下载 apk 并安装；备用：https://github.com/${AppVersionService.githubRepo}/releases ）';
 
-  await Clipboard.setData(ClipboardData(text: text));
+  await Clipboard.setData(const ClipboardData(text: text));
   if (context.mounted) {
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('推荐文案已复制，正在打开分享面板~')),
+      const SnackBar(content: Text('分享口令已复制！')),
     );
   }
   try {

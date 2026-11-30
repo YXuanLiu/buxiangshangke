@@ -45,7 +45,7 @@ class NotificationAndWidgetService {
     return granted ?? true;
   }
 
-  /// 将当日英语名句写入 SharedPreferences 并通知安卓桌面小组件立即重绘
+  /// 将当日名句及真实出处写入 SharedPreferences 并通知安卓桌面小组件立即重绘
   Future<void> syncDesktopWidget({
     required SharedPreferences prefs,
     required DailyQuote quote,
@@ -53,11 +53,21 @@ class NotificationAndWidgetService {
     final now = DateTime.now();
     final dateStr =
         '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+    final subLine = quote.secondaryText.isNotEmpty
+        ? '${quote.secondaryText} —— ${quote.source}'
+        : '—— ${quote.source}';
     await prefs.setString('fjut_widget_quote_date', dateStr);
-    await prefs.setString('fjut_widget_quote_en', quote.english);
-    await prefs.setString('fjut_widget_quote_zh', quote.chinese);
+    await prefs.setString('fjut_widget_quote_en', quote.primaryText);
+    await prefs.setString('fjut_widget_quote_zh', subLine);
     try {
       await _widgetChannel.invokeMethod('updateWidget');
+    } catch (_) {}
+  }
+
+  /// 动态切换安卓桌面应用图标
+  Future<void> switchLauncherIcon(String iconKey) async {
+    try {
+      await _widgetChannel.invokeMethod('setLauncherIcon', {'key': iconKey});
     } catch (_) {}
   }
 

@@ -53,20 +53,16 @@ class CourseAppWidgetProvider : AppWidgetProvider() {
         )
 
         private val QUOTES = listOf(
-            "Little by little, a little becomes a lot." to "涓滴积累，聚沙成塔。",
-            "Stay hungry, stay foolish." to "求知若饥，虚心若愚。",
-            "The secret of getting ahead is getting started." to "领先的秘诀就是现在开始行动。",
-            "What we know is a drop, what we do not know is an ocean." to "所知不过沧海一粟，未知却如汪洋大海。",
-            "Well begun is half done." to "好的开始是成功的一半。",
-            "In the middle of difficulty lies opportunity." to "困境之中往往蕴藏着转机。",
-            "A smooth sea never made a skilled sailor." to "平静的海面练不出精湛的水手。",
-            "Action is the foundational key to all success." to "行动是一切成功的基石。",
-            "No winter lasts forever; no spring skips its turn." to "没有一个冬天不可逾越，没有一个春天不会来临。",
-            "Focus on progress, not perfection." to "专注于每天的进步，而不必苛求完美。",
-            "Dream big, start small, act now." to "怀抱远大理想，从微处着眼，自此刻启程。",
-            "Gentle persistence pierces even the hardest stone." to "滴水虽柔，恒久亦能穿石。",
-            "An investment in knowledge pays the best interest." to "对知识的投资终将带来最丰厚的回报。",
-            "Rivers know this: there is no hurry. We shall get there someday." to "河流深知：不必匆忙，终有一天会抵达远方。"
+            "Little by little, a little becomes a lot." to "涓滴积累，聚沙成塔。 —— 坦桑尼亚谚语",
+            "莫听穿林打叶声，何妨吟啸且徐行。" to "一蓑烟雨任平生。 —— 苏轼《定风波》",
+            "认清生活的真相后依然热爱生活。" to "—— 罗曼·罗兰《米开朗琪罗传》",
+            "希望是一件美好的事，美好的事物永不消逝。" to "—— 电影《肖申克的救赎》",
+            "长风破浪会有时，直挂云帆济沧海。" to "—— 李白《行路难》",
+            "Stay hungry, stay foolish." to "求知若饥，虚心若愚。 —— 乔布斯",
+            "不积跬步，无以至千里；不积小流，无以成江海。" to "—— 荀子《劝学》",
+            "生活就像一盒巧克力，你永远不知道下一颗是什么味道。" to "—— 电影《阿甘正传》",
+            "给岁月以文明，而不是给文明以岁月。" to "—— 刘慈欣《三体》",
+            "追求卓越，成功自然会追着你跑。" to "—— 电影《三傻大闹宝莱坞》"
         )
 
         fun updateAllWidgets(context: Context) {

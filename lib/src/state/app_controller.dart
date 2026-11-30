@@ -1,7 +1,5 @@
-import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 import '../data/quotes_data.dart';
 import '../models/models.dart';
@@ -23,7 +21,7 @@ class AppController extends ChangeNotifier {
   List<PeriodTime> _periods;
   List<ExamItem> _exams;
   List<GradeItem> _grades;
-  PartnerScheduleBundle? _partnerBundle;
+  List<PartnerScheduleBundle> _partnerList;
 
   String _username = '';
   String _password = '';
@@ -33,10 +31,8 @@ class AppController extends ChangeNotifier {
   String _syncMessage = '';
   int _selectedWeek = 1;
   int _quoteOffset = 0;
-  DailyQuote? _onlineQuote;
-  bool _viewingPartnerInSchedule = false;
+  int? _viewingPartnerIndex;
 
-  /// 当检测到有新出分成绩时暂存队列，供 UI 层弹出出分喜报弹窗
   List<GradeItem> _pendingNewGradesPopup = const [];
 
   AppController({
@@ -50,7 +46,7 @@ class AppController extends ChangeNotifier {
         _periods = storage.loadPeriods(),
         _exams = storage.loadExams(),
         _grades = storage.loadGrades(),
-        _partnerBundle = storage.loadPartnerBundle() {
+        _partnerList = storage.loadPartnerList() {
     _selectedWeek = _profile.computeCurrentWeek(DateTime.now());
     syncEngine.onStatusUpdate = (msg) {
       _syncMessage = msg;
@@ -65,9 +61,15 @@ class AppController extends ChangeNotifier {
   List<PeriodTime> get periods => _periods;
   List<ExamItem> get exams => _exams;
   List<GradeItem> get grades => _grades;
-  PartnerScheduleBundle? get partnerBundle => _partnerBundle;
-  bool get viewingPartnerInSchedule =>
-      _viewingPartnerInSchedule && _partnerBundle != null;
+  List<PartnerScheduleBundle> get partnerList => _partnerList;
+
+  PartnerScheduleBundle? get activeViewingPartner {
+    final idx = _viewingPartnerIndex;
+    if (idx == null || idx < 0 || idx >= _partnerList.length) return null;
+    return _partnerList[idx];
+  }
+
+  bool get viewingPartnerInSchedule => activeViewingPartner != null;
 
   List<GradeItem> consumePendingNewGrades() {
     final res = _pendingNewGradesPopup;
@@ -86,12 +88,9 @@ class AppController extends ChangeNotifier {
   int get currentWeek => _profile.computeCurrentWeek(DateTime.now());
   int get selectedWeek => _selectedWeek;
 
-  DailyQuote get todayQuote {
-    if (_quoteOffset == 0 && _onlineQuote != null) {
-      return _onlineQuote!;
-    }
-    return QuotesRepository.quoteForDate(DateTime.now(), offset: _quoteOffset);
-  }
+  /// 四大类别等比例精选名句（均含真实作品/作者出处）
+  DailyQuote get todayQuote =>
+      QuotesRepository.quoteForDate(DateTime.now(), offset: _quoteOffset);
 
   static String _gradeSignature(GradeItem g) =>
       '${g.xnm}_${g.xqm}_${g.courseCode}_${g.courseName}_${g.score}';
@@ -103,7 +102,6 @@ class AppController extends ChangeNotifier {
     _password = p;
     _rememberPassword = rem;
 
-    // 兼容从 v1.0.0 无缝覆盖升级：如果本地已有旧版缓存成绩但尚未建立已知指纹集，则先静默建立基线
     final existingKeys = storage.loadKnownGradeKeys();
     if (existingKeys == null && _grades.isNotEmpty) {
       await storage.saveKnownGradeKeys(_grades.map(_gradeSignature).toSet());
@@ -114,9 +112,7 @@ class AppController extends ChangeNotifier {
       quote: todayQuote,
     );
     notifyListeners();
-    _tryFetchOnlineDailyQuote();
 
-    // 如果已记住密码且开启了新成绩提醒，启动后在后台静默检查一次是否有新成绩
     if (hasCredentials && hasSavedData && _themeSettings.notifyNewGrades) {
       _silentCheckGradesInBackground();
     }
@@ -134,41 +130,18 @@ class AppController extends ChangeNotifier {
     } catch (_) {}
   }
 
-  Future<void> _tryFetchOnlineDailyQuote() async {
-    try {
-      final resp = await http
-          .get(Uri.parse('https://open.iciba.com/dsapi/'))
-          .timeout(const Duration(seconds: 4));
-      if (resp.statusCode == 200) {
-        final map = jsonDecode(utf8.decode(resp.bodyBytes));
-        if (map is Map<String, dynamic>) {
-          final en = (map['content'] ?? '').toString().trim();
-          final zh = (map['note'] ?? '').toString().trim();
-          if (en.isNotEmpty && zh.isNotEmpty) {
-            _onlineQuote = DailyQuote(
-              english: en,
-              chinese: zh,
-              author: 'Daily Selection',
-            );
-            await notifyWidget.syncDesktopWidget(
-              prefs: storage.prefs,
-              quote: todayQuote,
-            );
-            notifyListeners();
-          }
-        }
-      }
-    } catch (_) {}
-  }
-
   void nextQuote() {
     _quoteOffset++;
     notifyWidget.syncDesktopWidget(prefs: storage.prefs, quote: todayQuote);
     notifyListeners();
   }
 
-  void toggleViewingPartnerSchedule(bool viewPartner) {
-    _viewingPartnerInSchedule = viewPartner && _partnerBundle != null;
+  void selectViewingPartnerIndex(int? index) {
+    if (index == null || index < 0 || index >= _partnerList.length) {
+      _viewingPartnerIndex = null;
+    } else {
+      _viewingPartnerIndex = index;
+    }
     notifyListeners();
   }
 
@@ -185,8 +158,6 @@ class AppController extends ChangeNotifier {
       ],
     );
   }
-
-  // ---------------- 登录与全量同步（含新成绩检测） ----------------
 
   Future<void> loginAndSync({
     required String username,
@@ -221,7 +192,6 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> _applySyncPayload(SyncPayload payload) async {
-    // 比对检测是否有新发布的成绩
     final knownKeys = storage.loadKnownGradeKeys();
     if (knownKeys != null && knownKeys.isNotEmpty) {
       final freshGrades = payload.grades
@@ -343,16 +313,31 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> savePartnerSchedule(PartnerScheduleBundle bundle) async {
-    _partnerBundle = bundle;
-    await storage.savePartnerBundle(bundle);
+  Future<void> addPartnerSchedule(PartnerScheduleBundle bundle) async {
+    final existingIdx = _partnerList.indexWhere(
+      (e) => e.nickname == bundle.nickname,
+    );
+    final updated = [..._partnerList];
+    if (existingIdx >= 0) {
+      updated[existingIdx] = bundle;
+    } else {
+      updated.add(bundle);
+    }
+    _partnerList = updated.take(8).toList();
+    await storage.savePartnerList(_partnerList);
     notifyListeners();
   }
 
-  Future<void> clearPartnerSchedule() async {
-    _partnerBundle = null;
-    _viewingPartnerInSchedule = false;
-    await storage.savePartnerBundle(null);
+  Future<void> removePartnerScheduleAt(int index) async {
+    if (index < 0 || index >= _partnerList.length) return;
+    final updated = [..._partnerList]..removeAt(index);
+    _partnerList = updated;
+    if (_viewingPartnerIndex == index) {
+      _viewingPartnerIndex = null;
+    } else if (_viewingPartnerIndex != null && _viewingPartnerIndex! > index) {
+      _viewingPartnerIndex = _viewingPartnerIndex! - 1;
+    }
+    await storage.savePartnerList(_partnerList);
     notifyListeners();
   }
 
@@ -382,8 +367,14 @@ class AppController extends ChangeNotifier {
     final reminderChanged =
         next.notifyUpcomingClass != _themeSettings.notifyUpcomingClass ||
         next.notifyUpcomingExam != _themeSettings.notifyUpcomingExam;
+    final iconChanged = next.launcherIconKey != _themeSettings.launcherIconKey;
+
     _themeSettings = next;
     await storage.saveThemeSettings(next);
+
+    if (iconChanged) {
+      await notifyWidget.switchLauncherIcon(next.launcherIconKey);
+    }
     if (reminderChanged) {
       await notifyWidget.rescheduleAcademicReminders(
         settings: _themeSettings,
@@ -403,7 +394,7 @@ class AppController extends ChangeNotifier {
     final docDir = await getApplicationDocumentsDirectory();
     final ext = pickedPath.contains('.')
         ? pickedPath.substring(pickedPath.lastIndexOf('.'))
-        : (isVideo ? '.mp4' : '.jpg');
+        : (isVideo ? '.mp4' : '.png');
     final targetPath =
         '${docDir.path}/custom_bg_${DateTime.now().millisecondsSinceEpoch}$ext';
     await File(pickedPath).copy(targetPath);
@@ -421,6 +412,28 @@ class AppController extends ChangeNotifier {
         customMediaPath: targetPath,
       ),
     );
+  }
+
+  Future<void> applyCustomAvatarFile(String croppedPath) async {
+    final docDir = await getApplicationDocumentsDirectory();
+    final targetPath =
+        '${docDir.path}/custom_avatar_${DateTime.now().millisecondsSinceEpoch}.png';
+    await File(croppedPath).copy(targetPath);
+
+    final oldPath = _themeSettings.customAvatarPath;
+    if (oldPath != null && oldPath != targetPath && File(oldPath).existsSync()) {
+      try {
+        await File(oldPath).delete();
+      } catch (_) {}
+    }
+
+    await updateThemeSettings(
+      _themeSettings.copyWith(customAvatarPath: targetPath),
+    );
+  }
+
+  Future<void> resetCustomAvatar() async {
+    await updateThemeSettings(_themeSettings.copyWith(clearCustomAvatar: true));
   }
 
   Future<void> logout({bool clearCache = false}) async {

@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>不想上课 — 福建理工大学随身课表下载</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: linear-gradient(160deg, #E6FFFA 0%, #CCFBF1 48%, #E0F2FE 100%);
+      color: #0F172A;
+      min-height: 100vh;
+      line-height: 1.6;
+    }
+    .wrap { max-width: 680px; margin: 0 auto; padding: 36px 20px 64px; }
+    .hero {
+      background: rgba(255,255,255,0.84);
+      backdrop-filter: blur(16px);
+      border: 1px solid rgba(255,255,255,0.88);
+      border-radius: 28px;
+      padding: 32px 24px;
+      text-align: center;
+      box-shadow: 0 12px 36px rgba(13,148,136,0.10);
+    }
+    .badge {
+      display: inline-block;
+      background: rgba(13,148,136,0.12);
+      color: #0D9488;
+      font-size: 12px;
+      font-weight: 700;
+      padding: 4px 12px;
+      border-radius: 99px;
+      margin-bottom: 12px;
+    }
+    h1 { font-size: 30px; font-weight: 900; letter-spacing: -0.5px; }
+    .sub { color: #475569; font-size: 14px; margin-top: 6px; }
+    .scroll-tip { margin-top: 18px; font-size: 13.5px; color: #0D9488; font-weight: 700; }
+    .features {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 12px;
+      margin-top: 20px;
+    }
+    .card {
+      background: rgba(255,255,255,0.80);
+      border: 1px solid rgba(255,255,255,0.85);
+      border-radius: 20px;
+      padding: 18px;
+      box-shadow: 0 4px 16px rgba(15,23,42,0.04);
+    }
+    .card h3 { font-size: 15px; color: #0D9488; margin-bottom: 4px; }
+    .card p { font-size: 13px; color: #475569; }
+    .dl-box {
+      margin-top: 24px;
+      background: rgba(255,255,255,0.92);
+      border: 2px solid rgba(13,148,136,0.25);
+      border-radius: 24px;
+      padding: 26px 22px;
+      text-align: center;
+      box-shadow: 0 10px 30px rgba(13,148,136,0.12);
+    }
+    .btn-primary {
+      display: block;
+      width: 100%;
+      background: linear-gradient(135deg, #0D9488, #14B8A6);
+      color: #fff;
+      text-decoration: none;
+      font-weight: 800;
+      font-size: 16px;
+      padding: 15px 20px;
+      border-radius: 16px;
+      margin-top: 14px;
+      box-shadow: 0 6px 18px rgba(13,148,136,0.28);
+    }
+    .btn-secondary {
+      display: inline-block;
+      margin: 12px 6px 0;
+      padding: 9px 16px;
+      border-radius: 12px;
+      font-size: 13px;
+      font-weight: 600;
+      color: #0D9488;
+      background: rgba(13,148,136,0.10);
+      text-decoration: none;
+    }
+    .note { font-size: 12px; color: #64748B; margin-top: 14px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="hero">
+      <span class="badge">福建理工大学专属 · 纯公益无广告 · 最新 v1.1.1</span>
+      <h1>不想上课</h1>
+      <p class="sub">WebVPN 无感导课表 · 考场座位 · 成绩 GPA · 空教室 · 多人约会 · 桌面小组件</p>
+      <p class="scroll-tip">↓ 页面下拉点击下方按钮即可下载 APK 并安装 ↓</p>
+    </div>
+
+    <div class="features">
+      <div class="card">
+        <h3>WebVPN 自动同步 & 离线秒开</h3>
+        <p>登录一次自动同步教务系统，账号密码仅硬件加密保存在手机本地，没网也能秒开看课表。</p>
+      </div>
+      <div class="card">
+        <h3>6 款预置图标 & 壁纸自由裁切</h3>
+        <p>内置 3 款福理娘与 3 款极简非人物图标自由切换，支持手机/平板双栏自适应与图片/视频动态背景。</p>
+      </div>
+      <div class="card">
+        <h3>最多 8 人小组对比 & 空教室查询</h3>
+        <p>一键导入室友与组员课表口令找出共同空课，内置全校区自习空教室查询与智慧评教一键填好评。</p>
+      </div>
+      <div class="card">
+        <h3>新成绩任务栏通知 & 每日四类名句</h3>
+        <p>出分自动推送手机任务栏提醒，等比收录英文、古诗词、中文名著与经典影视名句，支持直接覆盖升级免重登。</p>
+      </div>
+    </div>
+
+    <div class="dl-box" id="download">
+      <h2>下载安卓安装包 (v1.1.1)</h2>
+      <p style="font-size:13px;color:#475569;margin-top:4px;">支持安卓手机与平板 · 已装旧版直接点击覆盖安装即可，无需卸载重登</p>
+      <a id="primary-dl" class="btn-primary" href="https://ghfast.top/https://github.com/YXuanLiu/buxiangshangke/releases/latest/download/buxiangshangke_v1.1.1.apk">立即下载「不想上课 v1.1.1」(.apk)</a>
+      <div>
+        <a id="local-dl" class="btn-secondary" href="https://ghfast.top/https://github.com/YXuanLiu/buxiangshangke/releases/latest/download/buxiangshangke_v1.1.1.apk">镜像加速通道</a>
+        <a class="btn-secondary" href="https://github.com/YXuanLiu/buxiangshangke/releases" target="_blank">GitHub 官方发布页（备用）</a>
+      </div>
+      <p class="note">提示：若在微信/QQ内点击无法直接弹出下载，请点右上角“…”选择「在浏览器打开」即可下载安装。</p>
+    </div>
+  </div>
+
+  <script>
+    // 自动探测站长本地服务器实时隧道是否在线，在线时主按钮优先直连站长本地服务器
+    (async function() {
+      try {
+        const res = await fetch('../server_endpoint.json?t=' + Date.now());
+        if (!res.ok) return;
+        const cfg = await res.json();
+        if (cfg.tunnelUrl) {
+          const ping = await fetch(cfg.tunnelUrl + '/api/ping', { mode: 'cors' });
+          if (ping.ok) {
+            document.getElementById('primary-dl').href = cfg.tunnelUrl + '/download/apk';
+          }
+        }
+      } catch (_) {}
+    })();
+  </script>
+</body>
+</html>

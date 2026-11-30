@@ -5,44 +5,63 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../models/models.dart';
 
-class AppVersionService {
-  static const String currentVersion = '1.1.0';
-  static const int currentBuildNumber = 2;
+class VersionHistoryEntry {
+  final String version;
+  final String releaseTime;
+  final List<String> changes;
 
-  /// GitHub Release 仓库标识（登录 GitHub 创建仓库后会自动填入真实 owner/repo）
+  const VersionHistoryEntry({
+    required this.version,
+    required this.releaseTime,
+    required this.changes,
+  });
+}
+
+class AppVersionService {
+  static const String currentVersion = '1.1.1';
+  static const int currentBuildNumber = 3;
+
   static const String githubRepo = 'YXuanLiu/buxiangshangke';
+  static const String landingPageUrl =
+      'https://yxuanliu.github.io/buxiangshangke';
 
   static const String _kLastSeenVersion = 'fjut_last_seen_version';
+  static const String _kIgnoredRemoteVersion = 'fjut_ignored_remote_version';
 
-  static const List<(IconData icon, String title, String desc)> v110Highlights = [
-    (
-      Icons.widgets_rounded,
-      '新增安卓桌面课表小组件',
-      '支持在手机/平板桌面直接查看今日课程、教室与每日中英名句，跨天与上下课自动刷新。',
+  /// 完整历史版本更新记录（可上下滑动完整查看所有历史公告与更新时间）
+  static const List<VersionHistoryEntry> fullHistory = [
+    VersionHistoryEntry(
+      version: 'v1.1.1（当前版本）',
+      releaseTime: '2026-11-30 09:05',
+      changes: [
+        '【每日名句扩充】等比例收录英文经典、古典诗文、中文名著与经典影视台词，每句均附真实出处。',
+        '【图标与自由裁切】预置 6 款桌面图标（3 款娘化形象 + 3 款简约非人物 Logo），支持“我的”头像自定义裁切与背景图片裁切。',
+        '【课表方块排版升级】精简教室地点缩写并优化字号行距，小方块内完整清晰展示课程名与上课地点。',
+        '【多人小组约会议】课表对比扩展至最多 8 位成员自由勾选，一键扫描全员共同没课的节次。',
+        '【建议反馈与安全细节】新增内置建议反馈框、完整可下拉历史更新公告、精炼下载宣传口令及退出登录二次确认框。',
+      ],
     ),
-    (
-      Icons.palette_outlined,
-      '全新清透融合课表配色与微调滑块',
-      '改进课程方块配色，默认低饱和半透明柔和融进壁纸，并支持自由拖动透明度、饱和度与色差跨度。',
+    VersionHistoryEntry(
+      version: 'v1.1.0',
+      releaseTime: '2026-11-30 00:32',
+      changes: [
+        '【桌面小组件】新增手机与平板桌面课表微件，直接展示今日课程、教室与每日名句。',
+        '【清透融合配色】新增课程方块不透明度、饱和度与色差跨度实时调节滑块。',
+        '【通知提醒】支持新成绩发布弹窗与手机通知栏提醒，新增课前 15 分钟与考前一天提醒开关。',
+        '【校园百宝箱】新增全校区空闲教室查询、智慧评教一键填好评辅助、高清课表图与 .ics 日历导出，以及平板横屏双栏自适应。',
+      ],
     ),
-    (
-      Icons.notifications_active_outlined,
-      '新成绩弹窗 + 任务栏通知提醒',
-      '出分时自动弹出喜报并推送手机通知栏提醒，另附上课前 15 分钟与考前一天提醒独立开关。',
-    ),
-    (
-      Icons.grid_view_rounded,
-      '空教室查询 · 一键好评 · 双人课表',
-      '在“我的”百宝箱新增全校区空闲教室速查、智慧评教一键填好评辅助、室友口令互传对比空闲节次。',
-    ),
-    (
-      Icons.tablet_mac_rounded,
-      '平板大屏双栏自适应 & 日历/长图导出',
-      '平板与横屏自动切换舒展双栏视图；课表右上角支持一键导出高清课表图片或 .ics 系统日历。',
+    VersionHistoryEntry(
+      version: 'v1.0.0',
+      releaseTime: '2026-11-29 23:25',
+      changes: [
+        '【初版发布】打通福建理工大学 WebVPN 与统一身份认证双层自动无感登录，支持离线秒开课表。',
+        '【核心教务】接入全周次课程表、考试安排考场座位查询、历年成绩与 GPA 统计及学校自主选课界面。',
+        '【个性化主题】默认苍霞青绿主色，内置 8 套主题与波浪/樱花/星空动态背景及本地图片、循环视频壁纸。',
+      ],
     ),
   ];
 
-  /// 若当前是首次打开本版本，自动弹出《版本更新公告》
   static Future<void> checkAndShowWhatsNewIfNeeded(
     BuildContext context,
     SharedPreferences prefs,
@@ -54,6 +73,7 @@ class AppVersionService {
     await showWhatsNewDialog(context);
   }
 
+  /// 可完整下拉浏览全部历史公告与更新时间的弹窗
   static Future<void> showWhatsNewDialog(BuildContext context) async {
     final scheme = Theme.of(context).colorScheme;
     await showDialog<void>(
@@ -72,7 +92,7 @@ class AppVersionService {
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Icon(
-                  Icons.auto_awesome_rounded,
+                  Icons.history_edu_rounded,
                   color: scheme.primary,
                   size: 22,
                 ),
@@ -83,14 +103,14 @@ class AppVersionService {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const Text(
-                      'v1.1.0 版本更新公告',
+                      '版本更新公告',
                       style: TextStyle(
-                        fontSize: 17.5,
+                        fontSize: 18,
                         fontWeight: FontWeight.w800,
                       ),
                     ),
                     Text(
-                      '无缝覆盖升级 · 感谢您与同学们的反馈',
+                      '向下滑动可查看完整历史版本记录',
                       style: TextStyle(
                         fontSize: 11.5,
                         color: scheme.onSurfaceVariant,
@@ -102,52 +122,85 @@ class AppVersionService {
             ],
           ),
           content: SizedBox(
-            width: 420,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: v110Highlights.map((item) {
-                  return Padding(
-                    padding: const EdgeInsets.only(bottom: 12),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Icon(item.$1, size: 19, color: scheme.primary),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Column(
+            width: 440,
+            height: 420,
+            child: Scrollbar(
+              thumbVisibility: true,
+              child: ListView.separated(
+                padding: const EdgeInsets.only(right: 6),
+                itemCount: fullHistory.length,
+                separatorBuilder: (_, _) => const Divider(height: 22),
+                itemBuilder: (ctx, idx) {
+                  final entry = fullHistory[idx];
+                  final isLatest = idx == 0;
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            entry.version,
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w800,
+                              color: isLatest
+                                  ? scheme.primary
+                                  : scheme.onSurface,
+                            ),
+                          ),
+                          Text(
+                            entry.releaseTime,
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: scheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      ...entry.changes.map((line) {
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 6),
+                          child: Row(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(
-                                item.$2,
-                                style: const TextStyle(
-                                  fontSize: 13.5,
-                                  fontWeight: FontWeight.w700,
+                              Padding(
+                                padding: const EdgeInsets.only(top: 6),
+                                child: Container(
+                                  width: 5,
+                                  height: 5,
+                                  decoration: BoxDecoration(
+                                    color: scheme.primary,
+                                    shape: BoxShape.circle,
+                                  ),
                                 ),
                               ),
-                              const SizedBox(height: 2),
-                              Text(
-                                item.$3,
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  height: 1.35,
-                                  color: scheme.onSurfaceVariant,
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  line,
+                                  style: TextStyle(
+                                    fontSize: 12.4,
+                                    height: 1.42,
+                                    color: scheme.onSurface,
+                                  ),
                                 ),
                               ),
                             ],
                           ),
-                        ),
-                      ],
-                    ),
+                        );
+                      }),
+                    ],
                   );
-                }).toList(),
+                },
               ),
             ),
           ),
           actions: [
             FilledButton(
               onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('开始体验'),
+              child: const Text('我知道了'),
             ),
           ],
         );
@@ -155,7 +208,6 @@ class AppVersionService {
     );
   }
 
-  /// 应用内弹出新成绩出分提醒卡片
   static Future<void> showNewGradesPopup(
     BuildContext context,
     List<GradeItem> newGrades,
@@ -220,20 +272,10 @@ class AppVersionService {
     );
   }
 
-  /// 检查 GitHub Releases 最新版本（支持启动时静默检测 + 手动点击检测）
   static Future<void> checkGithubUpdate(
     BuildContext context, {
     required bool manual,
   }) async {
-    if (githubRepo.startsWith('fjut-student/')) {
-      if (manual && context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('当前已是最新版本 v$currentVersion')),
-        );
-      }
-      return;
-    }
-
     try {
       final uri = Uri.parse(
         'https://api.github.com/repos/$githubRepo/releases/latest',
@@ -251,15 +293,22 @@ class AppVersionService {
         return;
       }
 
-      final data = jsonDecode(utf8.decode(resp.bodyBytes)) as Map<String, dynamic>;
+      final data =
+          jsonDecode(utf8.decode(resp.bodyBytes)) as Map<String, dynamic>;
       final tagRaw = (data['tag_name'] ?? '').toString().trim();
       final remoteVer = tagRaw.replaceFirst(RegExp(r'^[vV]'), '');
       if (!_isNewerVersion(remoteVer, currentVersion)) {
         if (manual && context.mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('太棒啦，当前已是最新版本 (v$currentVersion)')),
+            const SnackBar(content: Text('当前已是最新版本 v$currentVersion')),
           );
         }
+        return;
+      }
+
+      // 若是自动检查且用户此前对这一版选择了“暂不更新此版”，则静默跳过不打扰
+      final prefs = await SharedPreferences.getInstance();
+      if (!manual && prefs.getString(_kIgnoredRemoteVersion) == remoteVer) {
         return;
       }
 
@@ -279,7 +328,7 @@ class AppVersionService {
       final htmlUrl =
           (data['html_url'] ?? 'https://github.com/$githubRepo/releases')
               .toString();
-      final notes = (data['body'] ?? '包含功能优化与问题修复，可直接下载覆盖安装。')
+      final notes = (data['body'] ?? '包含功能优化与体验升级，可直接下载覆盖安装。')
           .toString()
           .trim();
 
@@ -287,58 +336,91 @@ class AppVersionService {
       await showDialog<void>(
         context: context,
         builder: (ctx) {
+          final scheme = Theme.of(ctx).colorScheme;
           return AlertDialog(
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(24),
             ),
-            title: Text(
-              '发现新版本 v$remoteVer',
-              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
-            ),
-            content: SingleChildScrollView(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    notes,
-                    style: const TextStyle(fontSize: 13, height: 1.45),
-                  ),
-                  const SizedBox(height: 10),
-                  Text(
-                    '提示：下载完成后直接点击安装即可原地覆盖升级，无需卸载旧版、无需重新登录。',
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      color: Theme.of(ctx).colorScheme.primary,
+            title: Row(
+              children: [
+                Icon(Icons.system_update_rounded, color: scheme.primary),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    '发现新版本 v$remoteVer',
+                    style: const TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w800,
                     ),
                   ),
-                ],
+                ),
+              ],
+            ),
+            content: SizedBox(
+              width: 420,
+              child: SingleChildScrollView(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      '本次更新内容：',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w800,
+                        color: scheme.primary,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: scheme.surfaceContainerHighest.withValues(
+                          alpha: 0.45,
+                        ),
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: Text(
+                        notes,
+                        style: const TextStyle(fontSize: 12.8, height: 1.48),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Text(
+                      '提示：可自由选择是否更新；下载完成后直接安装即可原地覆盖升级，免重新登录。',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
             actions: [
               TextButton(
-                onPressed: () => Navigator.of(ctx).pop(),
-                child: const Text('稍后再说'),
+                onPressed: () async {
+                  await prefs.setString(_kIgnoredRemoteVersion, remoteVer);
+                  if (ctx.mounted) Navigator.of(ctx).pop();
+                },
+                child: const Text('跳过此版'),
               ),
-              if (apkDownloadUrl != null)
-                OutlinedButton(
-                  onPressed: () async {
-                    final mirror = Uri.parse(
-                      'https://ghfast.top/$apkDownloadUrl',
-                    );
-                    await launchUrl(
-                      mirror,
-                      mode: LaunchMode.externalApplication,
-                    );
-                  },
-                  child: const Text('加速下载'),
-                ),
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('暂不更新'),
+              ),
               FilledButton(
                 onPressed: () async {
-                  final url = Uri.parse(apkDownloadUrl ?? htmlUrl);
-                  await launchUrl(url, mode: LaunchMode.externalApplication);
+                  final target = apkDownloadUrl != null
+                      ? 'https://ghfast.top/$apkDownloadUrl'
+                      : htmlUrl;
+                  await launchUrl(
+                    Uri.parse(target),
+                    mode: LaunchMode.externalApplication,
+                  );
                 },
-                child: const Text('官方直链下载'),
+                child: const Text('立即更新'),
               ),
             ],
           );
@@ -347,7 +429,7 @@ class AppVersionService {
     } catch (_) {
       if (manual && context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('连接更新服务器超时，请检查网络后再试')),
+          const SnackBar(content: Text('连接更新服务超时，请稍后再试')),
         );
       }
     }

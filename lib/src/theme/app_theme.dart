@@ -302,6 +302,10 @@ class ThemeSettings {
   final bool notifyUpcomingClass;
   final bool notifyUpcomingExam;
 
+  // 桌面图标与“我的”顶部自定义头像
+  final String launcherIconKey;
+  final String? customAvatarPath;
+
   const ThemeSettings({
     this.presetKey = 'teal',
     this.customSeedValue,
@@ -318,6 +322,8 @@ class ThemeSettings {
     this.notifyNewGrades = true,
     this.notifyUpcomingClass = false,
     this.notifyUpcomingExam = true,
+    this.launcherIconKey = 'icon_default',
+    this.customAvatarPath,
   });
 
   Color get effectiveSeedColor => customSeedValue != null
@@ -342,6 +348,9 @@ class ThemeSettings {
     bool? notifyNewGrades,
     bool? notifyUpcomingClass,
     bool? notifyUpcomingExam,
+    String? launcherIconKey,
+    String? customAvatarPath,
+    bool clearCustomAvatar = false,
   }) {
     return ThemeSettings(
       presetKey: presetKey ?? this.presetKey,
@@ -362,6 +371,9 @@ class ThemeSettings {
       notifyNewGrades: notifyNewGrades ?? this.notifyNewGrades,
       notifyUpcomingClass: notifyUpcomingClass ?? this.notifyUpcomingClass,
       notifyUpcomingExam: notifyUpcomingExam ?? this.notifyUpcomingExam,
+      launcherIconKey: launcherIconKey ?? this.launcherIconKey,
+      customAvatarPath:
+          clearCustomAvatar ? null : (customAvatarPath ?? this.customAvatarPath),
     );
   }
 
@@ -381,6 +393,8 @@ class ThemeSettings {
         'notifyNewGrades': notifyNewGrades,
         'notifyUpcomingClass': notifyUpcomingClass,
         'notifyUpcomingExam': notifyUpcomingExam,
+        'launcherIconKey': launcherIconKey,
+        'customAvatarPath': customAvatarPath,
       };
 
   factory ThemeSettings.fromJson(Map<String, dynamic> json) {
@@ -410,6 +424,8 @@ class ThemeSettings {
       notifyNewGrades: json['notifyNewGrades'] != false,
       notifyUpcomingClass: json['notifyUpcomingClass'] == true,
       notifyUpcomingExam: json['notifyUpcomingExam'] != false,
+      launcherIconKey: (json['launcherIconKey'] ?? 'icon_default').toString(),
+      customAvatarPath: json['customAvatarPath']?.toString(),
     );
   }
 }

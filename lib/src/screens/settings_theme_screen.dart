@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import '../services/update_changelog_service.dart';
@@ -5,6 +6,8 @@ import '../state/app_controller.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_guide_and_share_sheet.dart';
 import '../widgets/dynamic_background.dart';
+import '../widgets/feedback_dialog.dart';
+import '../widgets/image_crop_page.dart';
 import 'course_selection_screen.dart';
 import 'empty_classroom_screen.dart';
 import 'evaluation_helper_screen.dart';
@@ -16,28 +19,154 @@ class SettingsThemeScreen extends StatelessWidget {
 
   const SettingsThemeScreen({super.key, required this.controller});
 
+  static const List<(String key, String label, String asset)> _launcherIcons = [
+    ('icon_default', '福理娘·眨眼', 'assets/images/icons/icon_default.png'),
+    ('icon_pout', '福理娘·抱书', 'assets/images/icons/icon_pout.png'),
+    ('icon_sleepy', '福理娘·打盹', 'assets/images/icons/icon_sleepy.png'),
+    ('icon_tower', '苍霞高塔', 'assets/images/icons/icon_tower.png'),
+    ('icon_calendar', '薄荷日历', 'assets/images/icons/icon_calendar.png'),
+    ('icon_aurora', '暗夜极光', 'assets/images/icons/icon_aurora.png'),
+  ];
+
+  /// 选取图片（支持壁纸按屏幕比例自由裁切、视频直接应用）
   Future<void> _pickMedia(BuildContext context, {required bool isVideo}) async {
     final picker = ImagePicker();
     try {
-      final XFile? picked = isVideo
-          ? await picker.pickVideo(source: ImageSource.gallery)
-          : await picker.pickImage(
-              source: ImageSource.gallery,
-              imageQuality: 90,
-            );
-      if (picked == null) return;
-      await controller.applyCustomBackgroundFile(picked.path, isVideo: isVideo);
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(isVideo ? '已切换为自定义视频动态背景' : '已切换为自定义图片背景'),
+      if (isVideo) {
+        final XFile? picked = await picker.pickVideo(
+          source: ImageSource.gallery,
+        );
+        if (picked == null) return;
+        await controller.applyCustomBackgroundFile(picked.path, isVideo: true);
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('已切换为自定义视频动态背景')),
+          );
+        }
+      } else {
+        final XFile? picked = await picker.pickImage(
+          source: ImageSource.gallery,
+          imageQuality: 95,
+        );
+        if (picked == null || !context.mounted) return;
+        final mq = MediaQuery.of(context).size;
+        final ratio = (mq.width / mq.height).clamp(0.42, 2.2);
+        final croppedPath = await Navigator.of(context).push<String>(
+          MaterialPageRoute(
+            builder: (_) => ImageCropPage(
+              sourcePath: picked.path,
+              aspectRatio: ratio,
+              title: '裁切图片壁纸区域',
+            ),
           ),
         );
+        if (croppedPath == null) return;
+        await controller.applyCustomBackgroundFile(croppedPath, isVideo: false);
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('已裁切并应用自定义图片背景')),
+          );
+        }
       }
     } catch (e) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('选取媒体文件失败：$e')),
+        );
+      }
+    }
+  }
+
+  /// 自定义“我的”界面顶部头像（支持相册选图 1:1 裁切 或 恢复默认图标）
+  Future<void> _customizeTopAvatar(BuildContext context) async {
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      backgroundColor: Theme.of(context).colorScheme.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.crop_original_rounded),
+              title: const Text('从相册选图并裁切自定义头像'),
+              onTap: () => Navigator.of(ctx).pop('pick'),
+            ),
+            if (controller.themeSettings.customAvatarPath != null)
+              ListTile(
+                leading: const Icon(Icons.restore_rounded),
+                title: const Text('恢复跟随当前应用图标'),
+                onTap: () => Navigator.of(ctx).pop('reset'),
+              ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+
+    if (choice == 'reset') {
+      await controller.resetCustomAvatar();
+      return;
+    }
+    if (choice == 'pick' && context.mounted) {
+      final picked = await ImagePicker().pickImage(
+        source: ImageSource.gallery,
+        imageQuality: 95,
+      );
+      if (picked == null || !context.mounted) return;
+      final cropped = await Navigator.of(context).push<String>(
+        MaterialPageRoute(
+          builder: (_) => ImageCropPage(
+            sourcePath: picked.path,
+            aspectRatio: 1.0,
+            title: '裁切个人页面顶部图标',
+          ),
+        ),
+      );
+      if (cropped != null) {
+        await controller.applyCustomAvatarFile(cropped);
+      }
+    }
+  }
+
+  Future<void> _confirmLogout(BuildContext context) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+        title: const Text(
+          '确认退出登录？',
+          style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+        ),
+        content: const Text(
+          '退出后将清除本机保存的登录密码与会话（已缓存的离线课表与成绩仍会保留在本地）。确定要退出吗？',
+          style: TextStyle(fontSize: 13.5, height: 1.45),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(ctx).colorScheme.error,
+              foregroundColor: Theme.of(ctx).colorScheme.onError,
+            ),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('确认退出'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed == true) {
+      await controller.logout(clearCache: false);
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('已安全退出账号，离线课表缓存仍保留')),
         );
       }
     }
@@ -165,22 +294,62 @@ class SettingsThemeScreen extends StatelessWidget {
 
     const previewCourses = ['水处理生物', '高等数学A', '物理化学', '大学英语'];
 
+    final String activeIconAsset = _launcherIcons
+        .firstWhere(
+          (e) => e.$1 == settings.launcherIconKey,
+          orElse: () => _launcherIcons.first,
+        )
+        .$3;
+    final bool hasCustomAvatar =
+        settings.customAvatarPath != null &&
+        File(settings.customAvatarPath!).existsSync();
+
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 104),
       children: [
-        // 1. 个人信息卡片
+        // 1. 个人信息卡片（点击左上角图标可自由裁切自定义头像）
         GlassCard(
           opacityOverride: cardAlpha,
           padding: const EdgeInsets.all(16),
           child: Row(
             children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(18),
-                child: Image.asset(
-                  'assets/images/app_icon.jpg',
-                  width: 58,
-                  height: 58,
-                  fit: BoxFit.cover,
+              GestureDetector(
+                onTap: () => _customizeTopAvatar(context),
+                child: Stack(
+                  children: [
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(18),
+                      child: hasCustomAvatar
+                          ? Image.file(
+                              File(settings.customAvatarPath!),
+                              width: 60,
+                              height: 60,
+                              fit: BoxFit.cover,
+                            )
+                          : Image.asset(
+                              activeIconAsset,
+                              width: 60,
+                              height: 60,
+                              fit: BoxFit.cover,
+                            ),
+                    ),
+                    Positioned(
+                      right: 0,
+                      bottom: 0,
+                      child: Container(
+                        padding: const EdgeInsets.all(3),
+                        decoration: BoxDecoration(
+                          color: scheme.primary,
+                          shape: BoxShape.circle,
+                        ),
+                        child: Icon(
+                          Icons.edit_rounded,
+                          size: 11,
+                          color: scheme.onPrimary,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
               const SizedBox(width: 14),
@@ -210,7 +379,7 @@ class SettingsThemeScreen extends StatelessWidget {
                                 profile.className,
                               if (profile.major.isNotEmpty) profile.major,
                             ].join(' · ')
-                          : '连接福建理工大学 WebVPN 同步课表、考试与成绩',
+                          : '点击左侧图标可换头像 · 连接 WebVPN 导课表',
                       style: TextStyle(
                         fontSize: 12,
                         color: scheme.onSurfaceVariant,
@@ -253,7 +422,7 @@ class SettingsThemeScreen extends StatelessWidget {
 
         const SizedBox(height: 14),
 
-        // 2. 校园百宝箱紧凑 2x2 宫格（收纳选课、空教室、一键好评、双人课表，界面清爽不臃肿）
+        // 2. 校园百宝箱 2x2 宫格
         Row(
           children: [
             Expanded(
@@ -307,9 +476,9 @@ class SettingsThemeScreen extends StatelessWidget {
             const SizedBox(width: 10),
             Expanded(
               child: _QuickToolTile(
-                icon: Icons.people_outline_rounded,
-                title: '双人课表对比',
-                subtitle: '口令互传找共同空课',
+                icon: Icons.groups_2_outlined,
+                title: '多人课表对比',
+                subtitle: '最多8人小组约空课',
                 cardOpacity: cardAlpha,
                 onTap: () => Navigator.of(context).push(
                   MaterialPageRoute(
@@ -324,7 +493,104 @@ class SettingsThemeScreen extends StatelessWidget {
 
         const SizedBox(height: 18),
 
-        // 3. 主题色 + 课表课程方块视觉微调工坊
+        // 3. 桌面应用图标自由切换（3 款人物娘 + 3 款简约非人物 Logo）
+        Text(
+          '桌面应用图标切换',
+          style: TextStyle(
+            fontSize: 16,
+            fontWeight: FontWeight.w800,
+            color: scheme.onSurface,
+          ),
+        ),
+        const SizedBox(height: 8),
+        GlassCard(
+          opacityOverride: cardAlpha,
+          padding: const EdgeInsets.all(15),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '内置 3 款福理娘形象与 3 款极简工具图标（切换后数秒内桌面生效）',
+                style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+              ),
+              const SizedBox(height: 12),
+              GridView.count(
+                crossAxisCount: 3,
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                mainAxisSpacing: 10,
+                crossAxisSpacing: 10,
+                childAspectRatio: 1.05,
+                children: _launcherIcons.map((item) {
+                  final selected = settings.launcherIconKey == item.$1;
+                  return GestureDetector(
+                    onTap: () async {
+                      await controller.updateThemeSettings(
+                        settings.copyWith(launcherIconKey: item.$1),
+                      );
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text('已切换桌面图标为「${item.$2}」，返回桌面稍等片刻即刷新'),
+                            duration: const Duration(seconds: 2),
+                          ),
+                        );
+                      }
+                    },
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      decoration: BoxDecoration(
+                        color: selected
+                            ? scheme.primary.withValues(alpha: 0.14)
+                            : Colors.transparent,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: selected
+                              ? scheme.primary
+                              : scheme.outlineVariant.withValues(alpha: 0.35),
+                          width: selected ? 1.8 : 1.0,
+                        ),
+                      ),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(13),
+                            child: Image.asset(
+                              item.$3,
+                              width: 48,
+                              height: 48,
+                              fit: BoxFit.cover,
+                            ),
+                          ),
+                          const SizedBox(height: 5),
+                          Text(
+                            item.$2,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: selected
+                                  ? FontWeight.w800
+                                  : FontWeight.w500,
+                              color: selected
+                                  ? scheme.primary
+                                  : scheme.onSurface,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                }).toList(),
+              ),
+            ],
+          ),
+        ),
+
+        const SizedBox(height: 18),
+
+        // 4. 主题色与课表方块微调
         Text(
           '主题与课表配色微调',
           style: TextStyle(
@@ -441,7 +707,6 @@ class SettingsThemeScreen extends StatelessWidget {
 
               const Divider(height: 26),
 
-              // 课程方块实时预览 + 三项调节滑块
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
@@ -464,7 +729,10 @@ class SettingsThemeScreen extends StatelessWidget {
                       visualDensity: VisualDensity.compact,
                       padding: const EdgeInsets.symmetric(horizontal: 6),
                     ),
-                    child: const Text('恢复清透默认', style: TextStyle(fontSize: 11.5)),
+                    child: const Text(
+                      '恢复清透默认',
+                      style: TextStyle(fontSize: 11.5),
+                    ),
                   ),
                 ],
               ),
@@ -517,7 +785,7 @@ class SettingsThemeScreen extends StatelessWidget {
               ),
               const SizedBox(height: 10),
               _LabeledSlider(
-                label: '课程方块不透明度（越低越通透融进壁纸）',
+                label: '课程方块不透明度',
                 valueText: '${(settings.courseBlockOpacity * 100).round()}%',
                 value: settings.courseBlockOpacity.clamp(0.12, 0.90),
                 min: 0.12,
@@ -527,7 +795,7 @@ class SettingsThemeScreen extends StatelessWidget {
                 ),
               ),
               _LabeledSlider(
-                label: '课程色彩饱和度（越低越柔和莫兰迪）',
+                label: '课程色彩饱和度',
                 valueText: '${(settings.courseBlockSaturation * 100).round()}%',
                 value: settings.courseBlockSaturation.clamp(0.0, 0.85),
                 min: 0.0,
@@ -537,7 +805,7 @@ class SettingsThemeScreen extends StatelessWidget {
                 ),
               ),
               _LabeledSlider(
-                label: '不同课程色差跨度（0% 为统一纯单色玻璃）',
+                label: '不同课程色差跨度',
                 valueText: '${(settings.courseHueSpread * 100).round()}%',
                 value: settings.courseHueSpread.clamp(0.0, 1.0),
                 min: 0.0,
@@ -546,7 +814,6 @@ class SettingsThemeScreen extends StatelessWidget {
                   settings.copyWith(courseHueSpread: v),
                 ),
               ),
-
               const SizedBox(height: 8),
               SegmentedButton<ThemeMode>(
                 showSelectedIcon: false,
@@ -575,7 +842,7 @@ class SettingsThemeScreen extends StatelessWidget {
 
         const SizedBox(height: 18),
 
-        // 4. 动态背景与图片/视频壁纸
+        // 5. 动态背景与图片裁切/视频壁纸
         Text(
           '动态背景与自定义壁纸',
           style: TextStyle(
@@ -619,11 +886,11 @@ class SettingsThemeScreen extends StatelessWidget {
                   Expanded(
                     child: OutlinedButton.icon(
                       onPressed: () => _pickMedia(context, isVideo: false),
-                      icon: const Icon(Icons.photo_library_outlined, size: 18),
+                      icon: const Icon(Icons.crop_rounded, size: 18),
                       label: Text(
                         settings.bgType == DynamicBgType.customImage
-                            ? '更换图片壁纸'
-                            : '自选图片壁纸',
+                            ? '更换并裁切图片'
+                            : '选图裁切壁纸',
                         style: const TextStyle(fontSize: 12.5),
                       ),
                     ),
@@ -682,7 +949,7 @@ class SettingsThemeScreen extends StatelessWidget {
 
         const SizedBox(height: 18),
 
-        // 5. 通知提醒与课表偏好卡片
+        // 6. 通知提醒与课表设置
         Text(
           '通知提醒与课表设置',
           style: TextStyle(
@@ -709,7 +976,9 @@ class SettingsThemeScreen extends StatelessWidget {
                 ),
                 value: settings.notifyNewGrades,
                 onChanged: (v) async {
-                  if (v) await controller.notifyWidget.requestPermissionIfNeeded();
+                  if (v) {
+                    await controller.notifyWidget.requestPermissionIfNeeded();
+                  }
                   await controller.updateThemeSettings(
                     settings.copyWith(notifyNewGrades: v),
                   );
@@ -750,7 +1019,8 @@ class SettingsThemeScreen extends StatelessWidget {
               Align(
                 alignment: Alignment.centerRight,
                 child: TextButton.icon(
-                  onPressed: () => controller.notifyWidget.sendTestNotification(),
+                  onPressed: () =>
+                      controller.notifyWidget.sendTestNotification(),
                   style: TextButton.styleFrom(
                     visualDensity: VisualDensity.compact,
                   ),
@@ -792,9 +1062,9 @@ class SettingsThemeScreen extends StatelessWidget {
 
         const SizedBox(height: 18),
 
-        // 6. 使用指南、检查更新与欢迎宣传分享区
+        // 7. 建议反馈、使用指南、历史更新公告与退出二次确认
         Text(
-          '指南、更新与分享',
+          '反馈、指南与更新',
           style: TextStyle(
             fontSize: 16,
             fontWeight: FontWeight.w800,
@@ -809,13 +1079,31 @@ class SettingsThemeScreen extends StatelessWidget {
             children: [
               ListTile(
                 contentPadding: EdgeInsets.zero,
+                leading: Icon(
+                  Icons.rate_review_outlined,
+                  color: scheme.primary,
+                ),
+                title: const Text(
+                  '建议与问题反馈',
+                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+                ),
+                subtitle: const Text(
+                  '遇到 Bug 或有想要的功能欢迎留言（每 3 天限发 1 条）',
+                  style: TextStyle(fontSize: 11.5),
+                ),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () => showFeedbackSubmitDialog(context, controller),
+              ),
+              const Divider(height: 4),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
                 leading: Icon(Icons.menu_book_rounded, color: scheme.primary),
                 title: const Text(
                   '应用使用指南与小组件教程',
                   style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
                 ),
                 subtitle: const Text(
-                  '桌面小组件添加、双人课表、一键评教等快速上手说明',
+                  '桌面小组件、图标切换、多人课表与一键评教说明',
                   style: TextStyle(fontSize: 11.5),
                 ),
                 trailing: const Icon(Icons.chevron_right_rounded),
@@ -833,13 +1121,13 @@ class SettingsThemeScreen extends StatelessWidget {
                   style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
                 ),
                 subtitle: const Text(
-                  '当前版本 v${AppVersionService.currentVersion} · 支持直接覆盖升级免重登',
+                  '当前版本 v${AppVersionService.currentVersion} · 支持覆盖升级',
                   style: TextStyle(fontSize: 11.5),
                 ),
                 trailing: TextButton(
                   onPressed: () =>
                       AppVersionService.showWhatsNewDialog(context),
-                  child: const Text('更新公告', style: TextStyle(fontSize: 12)),
+                  child: const Text('历史公告', style: TextStyle(fontSize: 12)),
                 ),
                 onTap: () =>
                     AppVersionService.checkGithubUpdate(context, manual: true),
@@ -849,14 +1137,18 @@ class SettingsThemeScreen extends StatelessWidget {
                 contentPadding: EdgeInsets.zero,
                 leading: Icon(Icons.favorite_rounded, color: scheme.primary),
                 title: const Text(
-                  '喜欢「不想上课」？欢迎向同学宣传推荐',
+                  '喜欢「不想上课」？欢迎向同学宣传',
                   style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
                 ),
                 subtitle: const Text(
-                  '纯公益无广告，点此一键复制推荐语与下载链接分享给室友~',
+                  '点此一键复制精炼下载链接与安装口令分享给同学~',
                   style: TextStyle(fontSize: 11.5),
                 ),
-                trailing: Icon(Icons.share_rounded, size: 19, color: scheme.primary),
+                trailing: Icon(
+                  Icons.share_rounded,
+                  size: 19,
+                  color: scheme.primary,
+                ),
                 onTap: () => shareAppPromotion(context),
               ),
               if (controller.hasSavedData) ...[
@@ -872,14 +1164,7 @@ class SettingsThemeScreen extends StatelessWidget {
                       color: scheme.error,
                     ),
                   ),
-                  onTap: () async {
-                    await controller.logout(clearCache: false);
-                    if (context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('已退出账号，离线课表缓存仍保留')),
-                      );
-                    }
-                  },
+                  onTap: () => _confirmLogout(context),
                 ),
               ],
             ],

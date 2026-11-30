@@ -313,6 +313,8 @@ class HomeScreen extends StatelessWidget {
     double cardAlpha,
   ) {
     final scheme = Theme.of(context).colorScheme;
+    final bool isEn = quote.isEnglish == true;
+    final String sec = (quote.secondaryText ?? '').toString();
     return GlassCard(
       opacityOverride: cardAlpha,
       padding: const EdgeInsets.fromLTRB(16, 13, 14, 13),
@@ -328,11 +330,11 @@ class HomeScreen extends StatelessWidget {
               ),
               const SizedBox(width: 6),
               Text(
-                'DAILY QUOTE · 每日一句',
+                '每日一句 · ${quote.category}',
                 style: TextStyle(
-                  fontSize: 11,
+                  fontSize: 11.5,
                   fontWeight: FontWeight.w700,
-                  letterSpacing: 0.6,
+                  letterSpacing: 0.4,
                   color: scheme.primary,
                 ),
               ),
@@ -340,12 +342,15 @@ class HomeScreen extends StatelessWidget {
               InkWell(
                 borderRadius: BorderRadius.circular(8),
                 onTap: () {
-                  Clipboard.setData(
-                    ClipboardData(text: '${quote.english}\n${quote.chinese}'),
-                  );
+                  final copyStr = [
+                    quote.primaryText,
+                    if (sec.isNotEmpty) sec,
+                    '—— ${quote.source}',
+                  ].join('\n');
+                  Clipboard.setData(ClipboardData(text: copyStr));
                   ScaffoldMessenger.of(context).showSnackBar(
                     const SnackBar(
-                      content: Text('已复制今日英语名言'),
+                      content: Text('已复制今日名句与出处'),
                       duration: Duration(seconds: 1),
                     ),
                   );
@@ -376,40 +381,38 @@ class HomeScreen extends StatelessWidget {
           ),
           const SizedBox(height: 7),
           Text(
-            '“${quote.english}”',
+            '“${quote.primaryText}”',
             style: TextStyle(
-              fontFamily: 'serif',
-              fontStyle: FontStyle.italic,
+              fontFamily: isEn ? 'serif' : null,
+              fontStyle: isEn ? FontStyle.italic : FontStyle.normal,
               fontSize: 14.8,
-              height: 1.36,
+              height: 1.4,
               fontWeight: FontWeight.w600,
               color: scheme.onSurface,
             ),
           ),
-          const SizedBox(height: 5),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Expanded(
-                child: Text(
-                  quote.chinese,
-                  style: TextStyle(
-                    fontSize: 12.2,
-                    color: scheme.onSurfaceVariant,
-                    height: 1.34,
-                  ),
-                ),
+          if (sec.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text(
+              sec,
+              style: TextStyle(
+                fontSize: 12.2,
+                color: scheme.onSurfaceVariant,
+                height: 1.35,
               ),
-              const SizedBox(width: 8),
-              Text(
-                '— ${quote.author}',
-                style: TextStyle(
-                  fontSize: 10.8,
-                  fontStyle: FontStyle.italic,
-                  color: scheme.onSurfaceVariant.withValues(alpha: 0.75),
-                ),
+            ),
+          ],
+          const SizedBox(height: 6),
+          Align(
+            alignment: Alignment.centerRight,
+            child: Text(
+              '—— ${quote.source}',
+              style: TextStyle(
+                fontSize: 11.2,
+                fontWeight: FontWeight.w600,
+                color: scheme.onSurfaceVariant.withValues(alpha: 0.82),
               ),
-            ],
+            ),
           ),
         ],
       ),

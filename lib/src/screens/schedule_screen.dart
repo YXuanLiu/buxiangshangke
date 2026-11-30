@@ -3,6 +3,7 @@ import '../models/models.dart';
 import '../state/app_controller.dart';
 import '../theme/app_theme.dart';
 import '../utils/export_share_helper.dart';
+import '../utils/room_shortener.dart';
 import '../widgets/course_detail_sheet.dart';
 import '../widgets/dynamic_background.dart';
 import 'partner_schedule_screen.dart';
@@ -47,6 +48,104 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
         curve: Curves.easeOutCubic,
       );
     }
+  }
+
+  Future<void> _showPartnerSwitcher(BuildContext context) async {
+    final partners = widget.controller.partnerList;
+    if (partners.isEmpty) {
+      Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => PartnerScheduleScreen(controller: widget.controller),
+        ),
+      );
+      return;
+    }
+
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      backgroundColor: Theme.of(context).colorScheme.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) {
+        final activePartner = widget.controller.activeViewingPartner;
+        return SafeArea(
+          child: ListView(
+            shrinkWrap: true,
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 18),
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Padding(
+                    padding: EdgeInsets.all(8.0),
+                    child: Text(
+                      '切换查看课表 / 小组共同空课',
+                      style: TextStyle(
+                        fontSize: 16.5,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () {
+                      Navigator.of(ctx).pop();
+                      Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => PartnerScheduleScreen(
+                            controller: widget.controller,
+                          ),
+                        ),
+                      );
+                    },
+                    child: const Text('小组空课对比 ›'),
+                  ),
+                ],
+              ),
+              ListTile(
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                leading: const Icon(Icons.person_rounded),
+                title: const Text('我自己的课表'),
+                trailing: activePartner == null
+                    ? Icon(
+                        Icons.check_circle_rounded,
+                        color: Theme.of(ctx).colorScheme.primary,
+                      )
+                    : null,
+                onTap: () {
+                  widget.controller.selectViewingPartnerIndex(null);
+                  Navigator.of(ctx).pop();
+                },
+              ),
+              ...List.generate(partners.length, (i) {
+                final p = partners[i];
+                final sel = activePartner?.nickname == p.nickname;
+                return ListTile(
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  leading: const Icon(Icons.person_outline_rounded),
+                  title: Text('${p.nickname} 的课表'),
+                  trailing: sel
+                      ? Icon(
+                          Icons.check_circle_rounded,
+                          color: Theme.of(ctx).colorScheme.primary,
+                        )
+                      : null,
+                  onTap: () {
+                    widget.controller.selectViewingPartnerIndex(i);
+                    Navigator.of(ctx).pop();
+                  },
+                );
+              }),
+            ],
+          ),
+        );
+      },
+    );
   }
 
   Future<void> _showSemesterPicker(BuildContext context) async {
@@ -130,19 +229,8 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
   Future<void> _handleMoreMenu(String action) async {
     try {
       switch (action) {
-        case 'toggle_partner':
-          if (widget.controller.partnerBundle == null) {
-            Navigator.of(context).push(
-              MaterialPageRoute(
-                builder: (_) =>
-                    PartnerScheduleScreen(controller: widget.controller),
-              ),
-            );
-          } else {
-            widget.controller.toggleViewingPartnerSchedule(
-              !widget.controller.viewingPartnerInSchedule,
-            );
-          }
+        case 'partner_menu':
+          await _showPartnerSwitcher(context);
           break;
         case 'export_img':
           final w = widget.controller.selectedWeek;
@@ -180,12 +268,11 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
     final curWeek = widget.controller.currentWeek;
     final selWeek = widget.controller.selectedWeek;
     final totalWeeks = widget.controller.profile.totalWeeks;
-    final viewingPartner = widget.controller.viewingPartnerInSchedule;
-    final partner = widget.controller.partnerBundle;
+    final activePartner = widget.controller.activeViewingPartner;
+    final viewingPartner = activePartner != null;
 
     return Column(
       children: [
-        // 顶部清爽周次导航 + 单一更多菜单收纳低频工具（绝不堆砌按钮）
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 10, 10, 6),
           child: Row(
@@ -228,7 +315,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                           ),
                           child: Text(
                             viewingPartner
-                                ? '${partner!.nickname}的课表'
+                                ? '${activePartner.nickname}的课表'
                                 : (selWeek == curWeek ? '本周' : '非本周'),
                             style: TextStyle(
                               fontSize: 10.5,
@@ -274,7 +361,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
               if (viewingPartner)
                 TextButton(
                   onPressed: () =>
-                      widget.controller.toggleViewingPartnerSchedule(false),
+                      widget.controller.selectViewingPartnerIndex(null),
                   style: TextButton.styleFrom(
                     visualDensity: VisualDensity.compact,
                     padding: const EdgeInsets.symmetric(horizontal: 8),
@@ -311,22 +398,18 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                 onSelected: _handleMoreMenu,
                 itemBuilder: (ctx) => [
                   PopupMenuItem(
-                    value: 'toggle_partner',
+                    value: 'partner_menu',
                     child: Row(
                       children: [
                         Icon(
-                          Icons.people_outline_rounded,
+                          Icons.groups_2_outlined,
                           size: 19,
                           color: scheme.primary,
                         ),
                         const SizedBox(width: 10),
-                        Text(
-                          partner == null
-                              ? '双人课表 / 导入好友'
-                              : (viewingPartner
-                                    ? '切回我的课表'
-                                    : '切换看「${partner.nickname}」课表'),
-                          style: const TextStyle(fontSize: 13.5),
+                        const Text(
+                          '多人课表切换 / 约空课',
+                          style: TextStyle(fontSize: 13.5),
                         ),
                       ],
                     ),
@@ -430,7 +513,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                 cardOpacity: cardAlpha,
                 repaintKey: _keyForWeek(weekNum),
                 sourceCourses: viewingPartner
-                    ? partner!.courses
+                    ? activePartner.courses
                     : widget.controller.courses,
               );
             },
@@ -456,8 +539,8 @@ class _SingleWeekTimetableView extends StatelessWidget {
     required this.sourceCourses,
   });
 
-  static const double _rowHeight = 56.0;
-  static const double _timeColWidth = 42.0;
+  static const double _rowHeight = 60.0;
+  static const double _timeColWidth = 38.0;
   static const List<String> _shortDays = ['一', '二', '三', '四', '五', '六', '日'];
 
   @override
@@ -475,11 +558,11 @@ class _SingleWeekTimetableView extends StatelessWidget {
     return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10),
+          padding: const EdgeInsets.symmetric(horizontal: 8),
           child: GlassCard(
             opacityOverride: cardOpacity,
             borderRadius: 14,
-            padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
+            padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 3),
             child: Row(
               children: [
                 SizedBox(
@@ -489,7 +572,7 @@ class _SingleWeekTimetableView extends StatelessWidget {
                       Text(
                         '${weekMonday.month}月',
                         style: TextStyle(
-                          fontSize: 11,
+                          fontSize: 10.5,
                           fontWeight: FontWeight.w700,
                           color: scheme.primary,
                         ),
@@ -546,7 +629,7 @@ class _SingleWeekTimetableView extends StatelessWidget {
 
         Expanded(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(10, 0, 10, 96),
+            padding: const EdgeInsets.fromLTRB(8, 0, 8, 96),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -602,14 +685,14 @@ class _SingleWeekTimetableView extends StatelessWidget {
                                             Text(
                                               pt.start,
                                               style: TextStyle(
-                                                fontSize: 9.2,
+                                                fontSize: 9.0,
                                                 color: scheme.onSurfaceVariant,
                                               ),
                                             ),
                                             Text(
                                               pt.end,
                                               style: TextStyle(
-                                                fontSize: 8.8,
+                                                fontSize: 8.6,
                                                 color: scheme.onSurfaceVariant
                                                     .withValues(alpha: 0.7),
                                               ),
@@ -757,12 +840,13 @@ class _SingleWeekTimetableView extends StatelessWidget {
         for (int p = c.startPeriod; p <= c.endPeriod; p++) {
           drawnInactiveSlots.add('${c.weekday}_$p');
         }
+        final shortRoom = RoomShortener.shorten(c.room);
 
         widgets.add(
           Positioned(
-            left: _timeColWidth + (c.weekday - 1) * dayColWidth + 2,
+            left: _timeColWidth + (c.weekday - 1) * dayColWidth + 1.5,
             top: (c.startPeriod - 1) * _rowHeight + 2,
-            width: dayColWidth - 4,
+            width: dayColWidth - 3,
             height: c.span * _rowHeight - 4,
             child: GestureDetector(
               onTap: () => showCourseDetailSheet(
@@ -771,23 +855,40 @@ class _SingleWeekTimetableView extends StatelessWidget {
                 controller: controller,
               ),
               child: Container(
-                padding: const EdgeInsets.all(4.5),
+                padding: const EdgeInsets.symmetric(horizontal: 3.5, vertical: 4),
                 decoration: BoxDecoration(
-                  color: scheme.surfaceContainerHighest.withValues(alpha: 0.22),
+                  color: scheme.surfaceContainerHighest.withValues(alpha: 0.20),
                   borderRadius: BorderRadius.circular(11),
                   border: Border.all(
-                    color: scheme.outlineVariant.withValues(alpha: 0.30),
+                    color: scheme.outlineVariant.withValues(alpha: 0.28),
                   ),
                 ),
-                child: Text(
-                  '[非本周]\n${c.name}',
-                  maxLines: 3,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 9.6,
-                    height: 1.2,
-                    color: scheme.onSurfaceVariant.withValues(alpha: 0.62),
-                  ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Text(
+                        '[非本周]\n${c.name}',
+                        maxLines: c.span >= 3 ? 5 : 4,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 9.4,
+                          height: 1.16,
+                          color: scheme.onSurfaceVariant.withValues(alpha: 0.60),
+                        ),
+                      ),
+                    ),
+                    if (shortRoom.isNotEmpty)
+                      Text(
+                        shortRoom,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 8.6,
+                          color: scheme.onSurfaceVariant.withValues(alpha: 0.52),
+                        ),
+                      ),
+                  ],
                 ),
               ),
             ),
@@ -796,19 +897,21 @@ class _SingleWeekTimetableView extends StatelessWidget {
       }
     }
 
-    // 清透背景融合式课程卡片（低饱和半透明微染 + 顶部细腻同色系指示条 + 1px 柔光边框）
+    // 精简版课表小方块：仅展示【课程名称 + 智能精简地点】，自适应字号保证完整清晰不截断
     for (final c in activeCourses) {
       final glass = AppThemes.courseGlassStyle(
         courseName: c.name,
         settings: controller.themeSettings,
         brightness: brightness,
       );
+      final shortRoom = RoomShortener.shorten(c.room);
+      final double nameFontSize = c.name.length >= 8 ? 9.6 : 10.4;
 
       widgets.add(
         Positioned(
-          left: _timeColWidth + (c.weekday - 1) * dayColWidth + 2,
+          left: _timeColWidth + (c.weekday - 1) * dayColWidth + 1.5,
           top: (c.startPeriod - 1) * _rowHeight + 2,
-          width: dayColWidth - 4,
+          width: dayColWidth - 3,
           height: c.span * _rowHeight - 4,
           child: GestureDetector(
             onTap: () => showCourseDetailSheet(
@@ -819,15 +922,15 @@ class _SingleWeekTimetableView extends StatelessWidget {
             child: Container(
               decoration: BoxDecoration(
                 color: glass.background,
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(11),
                 border: Border.all(color: glass.border, width: 1.0),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Container(
-                    height: 3.0,
-                    margin: const EdgeInsets.fromLTRB(6, 3.5, 6, 2.5),
+                    height: 2.8,
+                    margin: const EdgeInsets.fromLTRB(5, 3, 5, 2),
                     decoration: BoxDecoration(
                       color: glass.accentBar,
                       borderRadius: BorderRadius.circular(3),
@@ -835,31 +938,33 @@ class _SingleWeekTimetableView extends StatelessWidget {
                   ),
                   Expanded(
                     child: Padding(
-                      padding: const EdgeInsets.fromLTRB(5, 0, 5, 4.5),
+                      padding: const EdgeInsets.fromLTRB(3.5, 0, 3.5, 3.5),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            c.name,
-                            maxLines: c.span >= 3 ? 4 : 3,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 10.4,
-                              height: 1.18,
-                              fontWeight: FontWeight.w700,
-                              color: glass.titleColor,
+                          Expanded(
+                            child: Text(
+                              c.name,
+                              maxLines: c.span >= 3 ? 6 : 4,
+                              overflow: TextOverflow.fade,
+                              style: TextStyle(
+                                fontSize: nameFontSize,
+                                height: 1.15,
+                                fontWeight: FontWeight.w700,
+                                color: glass.titleColor,
+                              ),
                             ),
                           ),
-                          if (c.room.isNotEmpty) ...[
-                            const Spacer(),
+                          if (shortRoom.isNotEmpty) ...[
+                            const SizedBox(height: 2),
                             Text(
-                              '@${c.room}',
+                              shortRoom,
                               maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
+                              overflow: TextOverflow.clip,
                               style: TextStyle(
-                                fontSize: 9.0,
-                                height: 1.12,
-                                fontWeight: FontWeight.w500,
+                                fontSize: 8.8,
+                                height: 1.10,
+                                fontWeight: FontWeight.w600,
                                 color: glass.subtitleColor,
                               ),
                             ),

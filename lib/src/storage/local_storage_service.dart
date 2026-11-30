@@ -15,6 +15,7 @@ class LocalStorageService {
   static const _kTheme = 'fjut_theme_v1';
   static const _kRememberPwd = 'fjut_remember_pwd_v1';
   static const _kPartnerBundle = 'fjut_partner_bundle_v1';
+  static const _kPartnerList = 'fjut_partner_list_v2';
   static const _kKnownGradeKeys = 'fjut_known_grade_keys_v1';
 
   static const _secUsername = 'fjut_sec_username';
@@ -192,24 +193,36 @@ class LocalStorageService {
     await prefs.setStringList(_kKnownGradeKeys, keys.toList());
   }
 
-  PartnerScheduleBundle? loadPartnerBundle() {
-    final raw = prefs.getString(_kPartnerBundle);
-    if (raw == null || raw.isEmpty) return null;
-    try {
-      return PartnerScheduleBundle.fromJson(
-        jsonDecode(raw) as Map<String, dynamic>,
-      );
-    } catch (_) {
-      return null;
+  List<PartnerScheduleBundle> loadPartnerList() {
+    final rawList = prefs.getString(_kPartnerList);
+    if (rawList != null && rawList.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(rawList) as List<dynamic>;
+        return decoded
+            .whereType<Map<String, dynamic>>()
+            .map(PartnerScheduleBundle.fromJson)
+            .toList();
+      } catch (_) {}
     }
+    // 兼容迁移 v1.1.0 单一好友数据
+    final legacy = prefs.getString(_kPartnerBundle);
+    if (legacy != null && legacy.isNotEmpty) {
+      try {
+        return [
+          PartnerScheduleBundle.fromJson(
+            jsonDecode(legacy) as Map<String, dynamic>,
+          ),
+        ];
+      } catch (_) {}
+    }
+    return const [];
   }
 
-  Future<void> savePartnerBundle(PartnerScheduleBundle? bundle) async {
-    if (bundle == null) {
-      await prefs.remove(_kPartnerBundle);
-    } else {
-      await prefs.setString(_kPartnerBundle, jsonEncode(bundle.toJson()));
-    }
+  Future<void> savePartnerList(List<PartnerScheduleBundle> list) async {
+    await prefs.setString(
+      _kPartnerList,
+      jsonEncode(list.map((e) => e.toJson()).toList()),
+    );
   }
 
   Future<void> clearAllAcademicCache() async {
