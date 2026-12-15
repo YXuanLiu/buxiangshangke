@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:io';
+import 'package:flutter/services.dart';
 import '../theme/app_theme.dart';
 
 class VocabWord {
@@ -16,16 +19,77 @@ class VocabWord {
   });
 }
 
-/// 四级 (CET-4) / 六级 (CET-6) / 雅思 (IELTS) 高频核心离线词库（每库 120 词，共 360 词）
+/// 完整离线四级 (CET-4) / 六级 (CET-6) / 雅思 (IELTS) 核心大词库引擎
+/// 资产以 gzip 压缩的紧凑 JSON 打包在 assets/vocab/ 下（共 12,489 词，约 625 KB），
+/// 首次使用时毫秒级解压缓存到内存，零网络依赖。
 class VocabRepository {
+  static const Map<WordBookType, int> knownCounts = {
+    WordBookType.cet4: 3739,
+    WordBookType.cet6: 3475,
+    WordBookType.ielts: 5275,
+  };
+
+  static int get totalKnownCount =>
+      knownCounts.values.fold(0, (sum, v) => sum + v);
+
+  static final Map<WordBookType, List<VocabWord>> _loadedPools = {};
+  static final Map<WordBookType, Future<void>> _inflightLoads = {};
+
+  static bool isLoaded(WordBookType book) => _loadedPools.containsKey(book);
+
+  static int totalCountFor(WordBookType book) =>
+      _loadedPools[book]?.length ?? knownCounts[book] ?? 0;
+
+  static Future<void> ensureLoaded(WordBookType book) {
+    if (_loadedPools.containsKey(book)) {
+      return Future<void>.value();
+    }
+    return _inflightLoads.putIfAbsent(book, () async {
+      try {
+        final assetPath = 'assets/vocab/${book.name}.json.gz';
+        final byteData = await rootBundle.load(assetPath);
+        final rawGz = byteData.buffer.asUint8List(
+          byteData.offsetInBytes,
+          byteData.lengthInBytes,
+        );
+        final decodedBytes = gzip.decode(rawGz);
+        final rawList =
+            jsonDecode(utf8.decode(decodedBytes)) as List<dynamic>;
+        final words = <VocabWord>[];
+        for (final entry in rawList) {
+          if (entry is List && entry.length >= 4) {
+            words.add(
+              VocabWord(
+                word: entry[0].toString(),
+                phonetic: entry[1].toString(),
+                pos: entry[2].toString(),
+                meaning: entry[3].toString(),
+                example: entry.length >= 5 ? entry[4].toString() : '',
+              ),
+            );
+          }
+        }
+        if (words.isNotEmpty) {
+          _loadedPools[book] = List<VocabWord>.unmodifiable(words);
+        }
+      } catch (_) {
+        // 极端情况下降级为内置兜底词，不阻塞主界面
+      } finally {
+        _inflightLoads.remove(book);
+      }
+    });
+  }
+
   static List<VocabWord> poolFor(WordBookType book) {
+    final cached = _loadedPools[book];
+    if (cached != null && cached.isNotEmpty) return cached;
     switch (book) {
       case WordBookType.cet4:
-        return cet4Words;
+        return _fallbackCet4;
       case WordBookType.cet6:
-        return cet6Words;
+        return _fallbackCet6;
       case WordBookType.ielts:
-        return ieltsWords;
+        return _fallbackIelts;
     }
   }
 
@@ -42,383 +106,36 @@ class VocabRepository {
         date.difference(DateTime(date.year, 1, 1)).inDays + date.year * 13;
     final startIdx =
         ((daySeed * safeCount + batchOffset * safeCount) % pool.length +
-            pool.length) %
-        pool.length;
+                pool.length) %
+            pool.length;
     return List.generate(
       safeCount,
       (i) => pool[(startIdx + i) % pool.length],
     );
   }
 
-  // ==================== 英语四级 CET-4 核心 120 词 ====================
-  static const List<VocabWord> cet4Words = [
-    VocabWord(word: 'abandon', phonetic: '/əˈbændən/', pos: 'v.', meaning: '放弃；抛弃', example: 'Never abandon your goals when things get tough.'),
-    VocabWord(word: 'ability', phonetic: '/əˈbɪləti/', pos: 'n.', meaning: '能力；才能', example: 'She has the ability to solve complex problems.'),
-    VocabWord(word: 'absolute', phonetic: '/ˈæbsəluːt/', pos: 'adj.', meaning: '绝对的；完全的', example: 'There is no absolute guarantee of success.'),
-    VocabWord(word: 'absorb', phonetic: '/əbˈzɔːb/', pos: 'v.', meaning: '吸收；吸引注意', example: 'Plants absorb carbon dioxide from the air.'),
-    VocabWord(word: 'academic', phonetic: '/ˌækəˈdemɪk/', pos: 'adj.', meaning: '学术的；学院的', example: 'He achieved outstanding academic results this term.'),
-    VocabWord(word: 'accelerate', phonetic: '/əkˈseləreɪt/', pos: 'v.', meaning: '加速；促进', example: 'New technology will accelerate the process.'),
-    VocabWord(word: 'access', phonetic: '/ˈækses/', pos: 'n./v.', meaning: '通道；获取；访问', example: 'Students have free access to the campus library.'),
-    VocabWord(word: 'accompany', phonetic: '/əˈkʌmpəni/', pos: 'v.', meaning: '陪伴；伴随', example: 'Thunder usually accompanies heavy rain.'),
+  // 极早期异步解压完成前的首帧兜底精选词（仅占几百字节）
+  static const List<VocabWord> _fallbackCet4 = [
+    VocabWord(word: 'enormous', phonetic: "/ɪ'nɔrməs/", pos: 'adj.', meaning: '巨大的，庞大的', example: 'an enormous bunch of flowers'),
+    VocabWord(word: 'eyesight', phonetic: "/'aɪsaɪt/", pos: 'n.', meaning: '视力，目力', example: 'He had a problem with his eyesight.'),
+    VocabWord(word: 'exhibition', phonetic: "/,ɛksɪ'bɪʃən/", pos: 'n.', meaning: '展览会；展览，陈列', example: 'an exhibition of black and white photographs'),
     VocabWord(word: 'accomplish', phonetic: '/əˈkʌmplɪʃ/', pos: 'v.', meaning: '完成；实现', example: 'We accomplished the lab task ahead of schedule.'),
     VocabWord(word: 'accurate', phonetic: '/ˈækjərət/', pos: 'adj.', meaning: '精确的；准确的', example: 'Please make sure the measurements are accurate.'),
-    VocabWord(word: 'achieve', phonetic: '/əˈtʃiːv/', pos: 'v.', meaning: '达到；取得', example: 'Hard work helps you achieve your dreams.'),
-    VocabWord(word: 'acknowledge', phonetic: '/əkˈnɒlɪdʒ/', pos: 'v.', meaning: '承认；致谢', example: 'He acknowledged his mistake right away.'),
-    VocabWord(word: 'acquire', phonetic: '/əˈkwaɪə/', pos: 'v.', meaning: '获得；学到', example: 'It takes practice to acquire a foreign language.'),
-    VocabWord(word: 'adapt', phonetic: '/əˈdæpt/', pos: 'v.', meaning: '适应；改编', example: 'Freshmen quickly adapt to university life.'),
-    VocabWord(word: 'adequate', phonetic: '/ˈædɪkwət/', pos: 'adj.', meaning: '充足的；适当的', example: 'Make sure you get adequate sleep before exams.'),
-    VocabWord(word: 'adjust', phonetic: '/əˈdʒʌst/', pos: 'v.', meaning: '调整；调节', example: 'You can adjust the screen brightness anytime.'),
-    VocabWord(word: 'admire', phonetic: '/ədˈmaɪə/', pos: 'v.', meaning: '钦佩；欣赏', example: 'I deeply admire her patience and courage.'),
-    VocabWord(word: 'adopt', phonetic: '/əˈdɒpt/', pos: 'v.', meaning: '采用；收养', example: 'The team adopted a cleaner design approach.'),
-    VocabWord(word: 'advance', phonetic: '/ədˈvɑːns/', pos: 'v./n.', meaning: '前进；进步；提前', example: 'Book your train ticket well in advance.'),
-    VocabWord(word: 'advantage', phonetic: '/ədˈvɑːntɪdʒ/', pos: 'n.', meaning: '优势；有利条件', example: 'Speaking two languages is a clear advantage.'),
-    VocabWord(word: 'advocate', phonetic: '/ˈædvəkeɪt/', pos: 'v./n.', meaning: '提倡；拥护者', example: 'Experts advocate saving water in daily life.'),
-    VocabWord(word: 'affect', phonetic: '/əˈfekt/', pos: 'v.', meaning: '影响；打动', example: 'Weather can greatly affect outdoor experiments.'),
-    VocabWord(word: 'afford', phonetic: '/əˈfɔːd/', pos: 'v.', meaning: '负担得起；抽得出', example: 'We cannot afford to waste any more time.'),
-    VocabWord(word: 'agenda', phonetic: '/əˈdʒendə/', pos: 'n.', meaning: '议程；日程表', example: 'Let us check the first item on the agenda.'),
-    VocabWord(word: 'allocate', phonetic: '/ˈæləkeɪt/', pos: 'v.', meaning: '分配；拨出', example: 'Allocate enough time for reviewing notes.'),
-    VocabWord(word: 'alter', phonetic: '/ˈɔːltə/', pos: 'v.', meaning: '改变；修改', example: 'The rain forced us to alter our weekend plan.'),
-    VocabWord(word: 'alternative', phonetic: '/ɔːlˈtɜːnətɪv/', pos: 'n./adj.', meaning: '替代方案；可供选择的', example: 'Solar power is a clean alternative to coal.'),
-    VocabWord(word: 'ambition', phonetic: '/æmˈbɪʃn/', pos: 'n.', meaning: '抱负；雄心', example: 'Her ambition is to become an environmental engineer.'),
-    VocabWord(word: 'analyze', phonetic: '/ˈænəlaɪz/', pos: 'v.', meaning: '分析；解析', example: 'We need to analyze the water quality samples.'),
-    VocabWord(word: 'annual', phonetic: '/ˈænjuəl/', pos: 'adj.', meaning: '每年的；年度的', example: 'The university holds an annual sports meeting.'),
-    VocabWord(word: 'anticipate', phonetic: '/ænˈtɪsɪpeɪt/', pos: 'v.', meaning: '预期；预料', example: 'We anticipate a rise in temperature tomorrow.'),
-    VocabWord(word: 'apparent', phonetic: '/əˈpærənt/', pos: 'adj.', meaning: '明显的；表面上的', example: 'It was apparent that she had prepared well.'),
-    VocabWord(word: 'appeal', phonetic: '/əˈpiːl/', pos: 'v./n.', meaning: '呼吁；吸引；上诉', example: 'The clean interface appeals to many students.'),
-    VocabWord(word: 'apply', phonetic: '/əˈplaɪ/', pos: 'v.', meaning: '申请；应用', example: 'Apply this formula to solve the fluid problem.'),
-    VocabWord(word: 'appreciate', phonetic: '/əˈpriːʃieɪt/', pos: 'v.', meaning: '感激；欣赏', example: 'I really appreciate your help with the report.'),
-    VocabWord(word: 'approach', phonetic: '/əˈprəʊtʃ/', pos: 'n./v.', meaning: '方法；接近', example: 'Final exams are approaching faster than expected.'),
-    VocabWord(word: 'appropriate', phonetic: '/əˈprəʊpriət/', pos: 'adj.', meaning: '合适的；恰当的', example: 'Choose an appropriate method for the test.'),
-    VocabWord(word: 'approve', phonetic: '/əˈpruːv/', pos: 'v.', meaning: '批准；赞成', example: 'The professor approved our project proposal.'),
-    VocabWord(word: 'arise', phonetic: '/əˈraɪz/', pos: 'v.', meaning: '出现；产生', example: 'Unexpected issues may arise during testing.'),
-    VocabWord(word: 'aspect', phonetic: '/ˈæspekt/', pos: 'n.', meaning: '方面；层面', example: 'We considered every aspect of the design.'),
-    VocabWord(word: 'assess', phonetic: '/əˈses/', pos: 'v.', meaning: '评估；评定', example: 'Quizzes help assess how much you learned.'),
-    VocabWord(word: 'assign', phonetic: '/əˈsaɪn/', pos: 'v.', meaning: '分配；布置', example: 'The teacher assigned three chapters to read.'),
-    VocabWord(word: 'assist', phonetic: '/əˈsɪst/', pos: 'v.', meaning: '协助；帮助', example: 'Senior students assist freshmen with registration.'),
-    VocabWord(word: 'assume', phonetic: '/əˈsjuːm/', pos: 'v.', meaning: '假定；承担', example: 'Do not assume the answer without checking.'),
-    VocabWord(word: 'attach', phonetic: '/əˈtætʃ/', pos: 'v.', meaning: '附上；系上；重视', example: 'Please attach your resume to the email.'),
-    VocabWord(word: 'attain', phonetic: '/əˈteɪn/', pos: 'v.', meaning: '达到；获得', example: 'She attained the highest score in the class.'),
-    VocabWord(word: 'attempt', phonetic: '/əˈtempt/', pos: 'v./n.', meaning: '尝试；企图', example: 'Every attempt brings you closer to mastery.'),
-    VocabWord(word: 'attitude', phonetic: '/ˈætɪtjuːd/', pos: 'n.', meaning: '态度；看法', example: 'A positive attitude makes studying easier.'),
-    VocabWord(word: 'attribute', phonetic: '/əˈtrɪbjuːt/', pos: 'v./n.', meaning: '归因于；属性', example: 'He attributes his progress to daily review.'),
-    VocabWord(word: 'authority', phonetic: '/ɔːˈθɒrəti/', pos: 'n.', meaning: '权威；官方', example: 'Local authorities improved the water supply.'),
-    VocabWord(word: 'available', phonetic: '/əˈveɪləbl/', pos: 'adj.', meaning: '可用的；有空的', example: 'Several empty classrooms are available now.'),
-    VocabWord(word: 'aware', phonetic: '/əˈweə/', pos: 'adj.', meaning: '意识到的；知道的', example: 'Are you aware of the deadline this Friday?'),
-    VocabWord(word: 'balance', phonetic: '/ˈbæləns/', pos: 'n./v.', meaning: '平衡；权衡', example: 'Try to balance your study and rest time.'),
-    VocabWord(word: 'barrier', phonetic: '/ˈbæriə/', pos: 'n.', meaning: '障碍；屏障', example: 'Language should never be a barrier to learning.'),
-    VocabWord(word: 'benefit', phonetic: '/ˈbenɪfɪt/', pos: 'n./v.', meaning: '益处；受益', example: 'Morning exercise benefits both body and mind.'),
-    VocabWord(word: 'brief', phonetic: '/briːf/', pos: 'adj.', meaning: '简短的；简洁的', example: 'Let me give you a brief summary of today.'),
-    VocabWord(word: 'budget', phonetic: '/ˈbʌdʒɪt/', pos: 'n.', meaning: '预算；经费', example: 'Planning a monthly budget helps save money.'),
-    VocabWord(word: 'capable', phonetic: '/ˈkeɪpəbl/', pos: 'adj.', meaning: '有能力的；胜任的', example: 'You are fully capable of passing CET-4.'),
-    VocabWord(word: 'capacity', phonetic: '/kəˈpæsəti/', pos: 'n.', meaning: '容量；能力', example: 'The treatment plant runs at full capacity.'),
-    VocabWord(word: 'capture', phonetic: '/ˈkæptʃə/', pos: 'v.', meaning: '捕获；捕捉', example: 'The photo captured the sunset over campus.'),
-    VocabWord(word: 'category', phonetic: '/ˈkætəɡəri/', pos: 'n.', meaning: '类别；种类', example: 'Courses are divided into required categories.'),
-    VocabWord(word: 'challenge', phonetic: '/ˈtʃælɪndʒ/', pos: 'n./v.', meaning: '挑战；质疑', example: 'Hydraulics is an interesting academic challenge.'),
-    VocabWord(word: 'character', phonetic: '/ˈkærəktə/', pos: 'n.', meaning: '性格；角色；字符', example: 'Reading classics builds depth of character.'),
-    VocabWord(word: 'circumstance', phonetic: '/ˈsɜːkəmstæns/', pos: 'n.', meaning: '情况；环境', example: 'Under no circumstances should we give up.'),
-    VocabWord(word: 'clarify', phonetic: '/ˈklærəfaɪ/', pos: 'v.', meaning: '澄清；阐明', example: 'Could you clarify the second step for me?'),
-    VocabWord(word: 'collapse', phonetic: '/kəˈlæps/', pos: 'v./n.', meaning: '倒塌；崩溃', example: 'Engineers test bridges so they never collapse.'),
-    VocabWord(word: 'combine', phonetic: '/kəmˈbaɪn/', pos: 'v.', meaning: '结合；联合', example: 'Combine theory with hands-on experiments.'),
-    VocabWord(word: 'commit', phonetic: '/kəˈmɪt/', pos: 'v.', meaning: '承诺；投入；犯错', example: 'Commit ten minutes a day to vocabulary.'),
-    VocabWord(word: 'communicate', phonetic: '/kəˈmjuːnɪkeɪt/', pos: 'v.', meaning: '交流；沟通', example: 'Good teams communicate clearly and often.'),
-    VocabWord(word: 'community', phonetic: '/kəˈmjuːnəti/', pos: 'n.', meaning: '社区；群体', example: 'The campus community is warm and helpful.'),
-    VocabWord(word: 'compare', phonetic: '/kəmˈpeə/', pos: 'v.', meaning: '比较；对照', example: 'Compare our schedules to find a free slot.'),
-    VocabWord(word: 'compete', phonetic: '/kəmˈpiːt/', pos: 'v.', meaning: '竞争；比赛', example: 'Over fifty teams competed in the contest.'),
-    VocabWord(word: 'complex', phonetic: '/ˈkɒmpleks/', pos: 'adj.', meaning: '复杂的；综合的', example: 'Break a complex task into smaller steps.'),
-    VocabWord(word: 'component', phonetic: '/kəmˈpəʊnənt/', pos: 'n.', meaning: '组成部分；元件', example: 'Clean filtration is a key system component.'),
-    VocabWord(word: 'concentrate', phonetic: '/ˈkɒnsntreɪt/', pos: 'v.', meaning: '集中；专心', example: 'It is easier to concentrate in a quiet room.'),
-    VocabWord(word: 'concept', phonetic: '/ˈkɒnsept/', pos: 'n.', meaning: '概念；观念', example: 'Grasp the basic concept before memorizing.'),
-    VocabWord(word: 'conclude', phonetic: '/kənˈkluːd/', pos: 'v.', meaning: '推断；结束', example: 'We concluded the lab with clear data.'),
-    VocabWord(word: 'conduct', phonetic: '/kənˈdʌkt/', pos: 'v./n.', meaning: '进行；传导；行为', example: 'Students conduct experiments every Tuesday.'),
-    VocabWord(word: 'confirm', phonetic: '/kənˈfɜːm/', pos: 'v.', meaning: '确认；证实', example: 'Please confirm your exam room and seat number.'),
-    VocabWord(word: 'conflict', phonetic: '/ˈkɒnflɪkt/', pos: 'n./v.', meaning: '冲突；矛盾', example: 'Check that your elective courses do not conflict.'),
-    VocabWord(word: 'consequence', phonetic: '/ˈkɒnsɪkwəns/', pos: 'n.', meaning: '后果；结果', example: 'Pollution has serious environmental consequences.'),
-    VocabWord(word: 'considerable', phonetic: '/kənˈsɪdərəbl/', pos: 'adj.', meaning: '相当大的；可观的', example: 'She made considerable progress in English.'),
-    VocabWord(word: 'consistent', phonetic: '/kənˈsɪstənt/', pos: 'adj.', meaning: '一致的；坚持不懈的', example: 'Consistent daily effort beats last-minute cramming.'),
-    VocabWord(word: 'constant', phonetic: '/ˈkɒnstənt/', pos: 'adj./n.', meaning: '恒定的；常数', example: 'Keep the flow rate constant during testing.'),
-    VocabWord(word: 'construct', phonetic: '/kənˈstrʌkt/', pos: 'v.', meaning: '建造；构建', example: 'They plan to construct a new laboratory.'),
-    VocabWord(word: 'consume', phonetic: '/kənˈsjuːm/', pos: 'v.', meaning: '消耗；消费', example: 'Modern devices consume much less energy.'),
-    VocabWord(word: 'contemporary', phonetic: '/kənˈtemprəri/', pos: 'adj.', meaning: '当代的；同时代的', example: 'Contemporary architecture values sustainability.'),
-    VocabWord(word: 'context', phonetic: '/ˈkɒntekst/', pos: 'n.', meaning: '上下文；背景', example: 'Guess the word meaning from its context.'),
-    VocabWord(word: 'contribute', phonetic: '/kənˈtrɪbjuːt/', pos: 'v.', meaning: '贡献；促成', example: 'Every member contributed ideas to the group.'),
-    VocabWord(word: 'convenient', phonetic: '/kənˈviːniənt/', pos: 'adj.', meaning: '方便的；便利的', example: 'The desktop widget is super convenient.'),
-    VocabWord(word: 'convince', phonetic: '/kənˈvɪns/', pos: 'v.', meaning: '说服；使确信', example: 'Solid data will convince the review panel.'),
-    VocabWord(word: 'cooperate', phonetic: '/kəʊˈɒpəreɪt/', pos: 'v.', meaning: '合作；配合', example: 'Let us cooperate to finish the survey early.'),
-    VocabWord(word: 'core', phonetic: '/kɔː/', pos: 'n./adj.', meaning: '核心；主要的', example: 'Fluid mechanics is a core engineering course.'),
-    VocabWord(word: 'correspond', phonetic: '/ˌkɒrəˈspɒnd/', pos: 'v.', meaning: '相符；对应；通信', example: 'Each color corresponds to a different subject.'),
-    VocabWord(word: 'crucial', phonetic: '/ˈkruːʃl/', pos: 'adj.', meaning: '至关重要的', example: 'Good time management is crucial in college.'),
-    VocabWord(word: 'cultivate', phonetic: '/ˈkʌltɪveɪt/', pos: 'v.', meaning: '培养；耕作', example: 'Cultivate the habit of reviewing after class.'),
-    VocabWord(word: 'curious', phonetic: '/ˈkjʊəriəs/', pos: 'adj.', meaning: '好奇的；求知欲强的', example: 'Stay curious and keep asking why.'),
-    VocabWord(word: 'decade', phonetic: '/ˈdekeɪd/', pos: 'n.', meaning: '十年', example: 'Renewable energy grew rapidly over the decade.'),
-    VocabWord(word: 'decline', phonetic: '/dɪˈklaɪn/', pos: 'v./n.', meaning: '下降；婉拒', example: 'Water waste declined after campus upgrades.'),
-    VocabWord(word: 'dedicate', phonetic: '/ˈdedɪkeɪt/', pos: 'v.', meaning: '奉献；致力于', example: 'Dedicate one hour tonight to math practice.'),
-    VocabWord(word: 'define', phonetic: '/dɪˈfaɪn/', pos: 'v.', meaning: '定义；界定', example: 'First define the boundary conditions clearly.'),
-    VocabWord(word: 'demonstrate', phonetic: '/ˈdemənstreɪt/', pos: 'v.', meaning: '演示；证明', example: 'The lab assistant demonstrated the titration.'),
-    VocabWord(word: 'derive', phonetic: '/dɪˈraɪv/', pos: 'v.', meaning: '推导；源自', example: 'We derived the equation from first principles.'),
-    VocabWord(word: 'deserve', phonetic: '/dɪˈzɜːv/', pos: 'v.', meaning: '值得；应得', example: 'You deserve a good rest after finals.'),
-    VocabWord(word: 'detect', phonetic: '/dɪˈtekt/', pos: 'v.', meaning: '检测；察觉', example: 'Sensors detect trace amounts of chlorine.'),
-    VocabWord(word: 'determine', phonetic: '/dɪˈtɜːmɪn/', pos: 'v.', meaning: '决定；测定', example: 'Tests determine the pH value of the sample.'),
-    VocabWord(word: 'device', phonetic: '/dɪˈvaɪs/', pos: 'n.', meaning: '设备；装置', example: 'Sync your timetable across your mobile device.'),
-    VocabWord(word: 'devote', phonetic: '/dɪˈvəʊt/', pos: 'v.', meaning: '投入；献身于', example: 'She devotes weekends to preparing for IELTS.'),
-    VocabWord(word: 'dimension', phonetic: '/daɪˈmenʃn/', pos: 'n.', meaning: '维度；尺寸', example: 'Check every dimension on the CAD drawing.'),
-    VocabWord(word: 'discipline', phonetic: '/ˈdɪsəplɪn/', pos: 'n.', meaning: '学科；自律', example: 'Self-discipline turns plans into reality.'),
-    VocabWord(word: 'distinct', phonetic: '/dɪˈstɪŋkt/', pos: 'adj.', meaning: '明显的；截然不同的', example: 'The two samples showed distinct results.'),
-    VocabWord(word: 'distribute', phonetic: '/dɪˈstrɪbjuːt/', pos: 'v.', meaning: '分布；分发', example: 'Pipes distribute clean water across the city.'),
-    VocabWord(word: 'diverse', phonetic: '/daɪˈvɜːs/', pos: 'adj.', meaning: '多样的；不同的', example: 'Campus clubs offer diverse activities.'),
-    VocabWord(word: 'domestic', phonetic: '/dəˈmestɪk/', pos: 'adj.', meaning: '国内的；家庭的', example: 'Domestic wastewater requires careful treatment.'),
-    VocabWord(word: 'dominant', phonetic: '/ˈdɒmɪnənt/', pos: 'adj.', meaning: '占主导地位的', example: 'Bacteria play a dominant role in bio-filters.'),
-    VocabWord(word: 'dramatic', phonetic: '/drəˈmætɪk/', pos: 'adj.', meaning: '显著的；戏剧性的', example: 'There was a dramatic improvement in efficiency.'),
-    VocabWord(word: 'durable', phonetic: '/ˈdjʊərəbl/', pos: 'adj.', meaning: '耐用的；持久的', example: 'Engineers select durable materials for pipes.'),
-    VocabWord(word: 'efficient', phonetic: '/ɪˈfɪʃnt/', pos: 'adj.', meaning: '高效的；有效率的', example: 'Taking concise notes is an efficient method.'),
-    VocabWord(word: 'eliminate', phonetic: '/ɪˈlɪmɪneɪt/', pos: 'v.', meaning: '消除；淘汰', example: 'Filtration helps eliminate suspended particles.'),
-    VocabWord(word: 'emerge', phonetic: '/ɪˈmɜːdʒ/', pos: 'v.', meaning: '出现；浮现', example: 'New solutions emerged during our discussion.'),
   ];
 
-  // ==================== 英语六级 CET-6 核心 120 词 ====================
-  static const List<VocabWord> cet6Words = [
-    VocabWord(word: 'abundant', phonetic: '/əˈbʌndənt/', pos: 'adj.', meaning: '丰富的；充裕的', example: 'The region has abundant freshwater resources.'),
-    VocabWord(word: 'accommodate', phonetic: '/əˈkɒmədeɪt/', pos: 'v.', meaning: '容纳；适应；提供住宿', example: 'The lecture hall can accommodate 300 students.'),
-    VocabWord(word: 'accumulate', phonetic: '/əˈkjuːmjəleɪt/', pos: 'v.', meaning: '积累；堆积', example: 'Small daily gains accumulate into big success.'),
-    VocabWord(word: 'adjacent', phonetic: '/əˈdʒeɪsnt/', pos: 'adj.', meaning: '邻近的；毗连的', example: 'The chemistry lab is adjacent to the library.'),
-    VocabWord(word: 'adverse', phonetic: '/ˈædvɜːs/', pos: 'adj.', meaning: '不利的；有害的', example: 'We must minimize adverse impacts on rivers.'),
-    VocabWord(word: 'aesthetic', phonetic: '/iːsˈθetɪk/', pos: 'adj.', meaning: '审美的；美学的', example: 'The glass UI balances function and aesthetic appeal.'),
-    VocabWord(word: 'affiliate', phonetic: '/əˈfɪlieɪt/', pos: 'v./n.', meaning: '使隶属；分支机构', example: 'The institute is affiliated with the university.'),
-    VocabWord(word: 'alleviate', phonetic: '/əˈliːvieɪt/', pos: 'v.', meaning: '缓解；减轻', example: 'Green roofs help alleviate urban flooding.'),
-    VocabWord(word: 'ambiguous', phonetic: '/æmˈbɪɡjuəs/', pos: 'adj.', meaning: '模棱两可的；含糊的', example: 'Avoid ambiguous wording in lab conclusions.'),
-    VocabWord(word: 'amend', phonetic: '/əˈmend/', pos: 'v.', meaning: '修订；改进', example: 'We amended the schedule after the holiday notice.'),
-    VocabWord(word: 'analogous', phonetic: '/əˈnæləɡəs/', pos: 'adj.', meaning: '类似的；可比拟的', example: 'Fluid flow in pipes is analogous to electric current.'),
-    VocabWord(word: 'anonymous', phonetic: '/əˈnɒnɪməs/', pos: 'adj.', meaning: '匿名的；无名的', example: 'Course evaluations are strictly anonymous.'),
-    VocabWord(word: 'apparatus', phonetic: '/ˌæpəˈreɪtəs/', pos: 'n.', meaning: '仪器；装置', example: 'Clean all laboratory apparatus after use.'),
-    VocabWord(word: 'arbitrary', phonetic: '/ˈɑːbɪtrəri/', pos: 'adj.', meaning: '任意的；武断的', example: 'Engineering standards are never arbitrary.'),
-    VocabWord(word: 'articulate', phonetic: '/ɑːˈtɪkjuleɪt/', pos: 'v./adj.', meaning: '清晰表达；口齿清楚的', example: 'She articulated her research plan clearly.'),
-    VocabWord(word: 'aspiration', phonetic: '/ˌæspəˈreɪʃn/', pos: 'n.', meaning: '渴望；志向', example: 'Studying abroad is his long-term aspiration.'),
-    VocabWord(word: 'assert', phonetic: '/əˈsɜːt/', pos: 'v.', meaning: '断言；维护', example: 'The paper asserts that membrane filters perform better.'),
-    VocabWord(word: 'assimilate', phonetic: '/əˈsɪməleɪt/', pos: 'v.', meaning: '吸收；消化理解', example: 'Take breaks to assimilate complex equations.'),
-    VocabWord(word: 'authenticate', phonetic: '/ɔːˈθentɪkeɪt/', pos: 'v.', meaning: '验证；鉴定', example: 'WebVPN authenticates your campus identity.'),
-    VocabWord(word: 'autonomous', phonetic: '/ɔːˈtɒnəməs/', pos: 'adj.', meaning: '自主的；自治的', example: 'College encourages autonomous learning.'),
-    VocabWord(word: 'benchmark', phonetic: '/ˈbentʃmɑːk/', pos: 'n.', meaning: '基准；标杆', example: 'This design sets a new benchmark for clarity.'),
-    VocabWord(word: 'beneficial', phonetic: '/ˌbenɪˈfɪʃl/', pos: 'adj.', meaning: '有益的；有利的', example: 'Group discussions are beneficial before exams.'),
-    VocabWord(word: 'bias', phonetic: '/ˈbaɪəs/', pos: 'n./v.', meaning: '偏见；偏差', example: 'Repeat trials to eliminate measurement bias.'),
-    VocabWord(word: 'bolster', phonetic: '/ˈbəʊlstə/', pos: 'v.', meaning: '支持；增强', example: 'Good internships bolster your grad school profile.'),
-    VocabWord(word: 'breakthrough', phonetic: '/ˈbreɪkθruː/', pos: 'n.', meaning: '突破；重大进展', example: 'Desalination saw a major energy breakthrough.'),
-    VocabWord(word: 'calibrate', phonetic: '/ˈkælɪbreɪt/', pos: 'v.', meaning: '校准；标定', example: 'Always calibrate the pH meter before testing.'),
-    VocabWord(word: 'catalyst', phonetic: '/ˈkætəlɪst/', pos: 'n.', meaning: '催化剂；促成因素', example: 'A catalyst speeds up the chemical reaction.'),
-    VocabWord(word: 'chronic', phonetic: '/ˈkrɒnɪk/', pos: 'adj.', meaning: '长期的；慢性的', example: 'Chronic water shortages demand smart recycling.'),
-    VocabWord(word: 'circulate', phonetic: '/ˈsɜːkjəleɪt/', pos: 'v.', meaning: '循环；流通', example: 'Pumps circulate water through the cooling tower.'),
-    VocabWord(word: 'coherent', phonetic: '/kəʊˈhɪərənt/', pos: 'adj.', meaning: '连贯的；条理清晰的', example: 'Write a coherent argument in your essay.'),
-    VocabWord(word: 'coincide', phonetic: '/ˌkəʊɪnˈsaɪd/', pos: 'v.', meaning: '同时发生；一致', example: 'The two lectures coincide on Thursday morning.'),
-    VocabWord(word: 'collaborate', phonetic: '/kəˈlæbəreɪt/', pos: 'v.', meaning: '协作；合作', example: 'We collaborated on the CAD blueprint.'),
-    VocabWord(word: 'commence', phonetic: '/kəˈmens/', pos: 'v.', meaning: '开始；着手', example: 'The new semester commences in September.'),
-    VocabWord(word: 'compatible', phonetic: '/kəmˈpætəbl/', pos: 'adj.', meaning: '兼容的；相容的', example: 'The update is fully compatible with older versions.'),
-    VocabWord(word: 'compel', phonetic: '/kəmˈpel/', pos: 'v.', meaning: '迫使；促使', example: 'Tight deadlines compel us to stay focused.'),
-    VocabWord(word: 'compensate', phonetic: '/ˈkɒmpenseɪt/', pos: 'v.', meaning: '补偿；弥补', example: 'Extra practice can compensate for a weak start.'),
-    VocabWord(word: 'compile', phonetic: '/kəmˈpaɪl/', pos: 'v.', meaning: '汇编；编译', example: 'Compile all lab measurements into one table.'),
-    VocabWord(word: 'complement', phonetic: '/ˈkɒmplɪment/', pos: 'v./n.', meaning: '补充；相辅相成', example: 'Visual diagrams complement textbook formulas.'),
-    VocabWord(word: 'comply', phonetic: '/kəmˈplaɪ/', pos: 'v.', meaning: '遵守；符合', example: 'Effluent must comply with national standards.'),
-    VocabWord(word: 'comprehensive', phonetic: '/ˌkɒmprɪˈhensɪv/', pos: 'adj.', meaning: '全面的；综合的', example: 'We did a comprehensive review before finals.'),
-    VocabWord(word: 'comprise', phonetic: '/kəmˈpraɪz/', pos: 'v.', meaning: '包含；由……组成', example: 'The course comprises lectures and lab work.'),
-    VocabWord(word: 'conceive', phonetic: '/kənˈsiːv/', pos: 'v.', meaning: '构想；设想', example: 'She conceived an innovative rainwater system.'),
-    VocabWord(word: 'concise', phonetic: '/kənˈsaɪs/', pos: 'adj.', meaning: '简明的；精炼的', example: 'Keep your presentation slides clean and concise.'),
-    VocabWord(word: 'conducive', phonetic: '/kənˈdjuːsɪv/', pos: 'adj.', meaning: '有助于……的', example: 'A tidy desk is conducive to deep focus.'),
-    VocabWord(word: 'consolidate', phonetic: '/kənˈsɒlɪdeɪt/', pos: 'v.', meaning: '巩固；整合', example: 'Weekend quizzes consolidate weekly knowledge.'),
-    VocabWord(word: 'constrain', phonetic: '/kənˈstreɪn/', pos: 'v.', meaning: '限制；约束', example: 'Budget limits constrained the prototype size.'),
-    VocabWord(word: 'contaminate', phonetic: '/kənˈtæmɪneɪt/', pos: 'v.', meaning: '污染；弄脏', example: 'Industrial waste can contaminate groundwater.'),
-    VocabWord(word: 'contemplate', phonetic: '/ˈkɒntəmpleɪt/', pos: 'v.', meaning: '沉思；考虑', example: 'He is contemplating a master degree in Munich.'),
-    VocabWord(word: 'contradict', phonetic: '/ˌkɒntrəˈdɪkt/', pos: 'v.', meaning: '反驳；与……矛盾', example: 'The new findings contradict the old theory.'),
-    VocabWord(word: 'conventional', phonetic: '/kənˈvenʃənl/', pos: 'adj.', meaning: '传统的；常规的', example: 'Conventional sand filters are still widely used.'),
-    VocabWord(word: 'converge', phonetic: '/kənˈvɜːdʒ/', pos: 'v.', meaning: '汇聚；收敛', example: 'The numerical iteration converges rapidly.'),
-    VocabWord(word: 'correlate', phonetic: '/ˈkɒrəleɪt/', pos: 'v.', meaning: '相互关联', example: 'Dissolved oxygen correlates with water temperature.'),
-    VocabWord(word: 'credible', phonetic: '/ˈkredəbl/', pos: 'adj.', meaning: '可信的；可靠的', example: 'Always cite credible peer-reviewed journals.'),
-    VocabWord(word: 'criterion', phonetic: '/kraɪˈtɪəriən/', pos: 'n.', meaning: '标准；准则', example: 'GPA is one key criterion for scholarships.'),
-    VocabWord(word: 'culminate', phonetic: '/ˈkʌlmɪneɪt/', pos: 'v.', meaning: '达到顶点；以……告终', example: 'Months of study culminated in a great score.'),
-    VocabWord(word: 'cumulative', phonetic: '/ˈkjuːmjələtɪv/', pos: 'adj.', meaning: '累积的；渐增的', example: 'Check your cumulative GPA in the grades tab.'),
-    VocabWord(word: 'curb', phonetic: '/kɜːb/', pos: 'v./n.', meaning: '抑制；控制', example: 'New policies aim to curb carbon emissions.'),
-    VocabWord(word: 'deduce', phonetic: '/dɪˈdjuːs/', pos: 'v.', meaning: '推论；演绎', example: 'From the graph, we can deduce the flow velocity.'),
-    VocabWord(word: 'deficient', phonetic: '/dɪˈfɪʃnt/', pos: 'adj.', meaning: '缺乏的；不足的', example: 'Soils deficient in nitrogen need treatment.'),
-    VocabWord(word: 'deliberate', phonetic: '/dɪˈlɪbərət/', pos: 'adj./v.', meaning: '故意的；深思熟虑的', example: 'Deliberate practice builds real engineering skill.'),
-    VocabWord(word: 'deplete', phonetic: '/dɪˈpliːt/', pos: 'v.', meaning: '耗尽；枯竭', example: 'Over-pumping can deplete underground aquifers.'),
-    VocabWord(word: 'designate', phonetic: '/ˈdezɪɡneɪt/', pos: 'v.', meaning: '指定；指派', example: 'Room 404 is designated for the mechanics exam.'),
-    VocabWord(word: 'deteriorate', phonetic: '/dɪˈtɪəriəreɪt/', pos: 'v.', meaning: '恶化；退化', example: 'Without maintenance, pipe networks deteriorate.'),
-    VocabWord(word: 'deviate', phonetic: '/ˈdiːvieɪt/', pos: 'v.', meaning: '偏离；背离', example: 'Measured values barely deviate from theory.'),
-    VocabWord(word: 'differentiate', phonetic: '/ˌdɪfəˈrenʃieɪt/', pos: 'v.', meaning: '区分；求导', example: 'Subtle hues differentiate courses on the grid.'),
-    VocabWord(word: 'diligent', phonetic: '/ˈdɪlɪdʒənt/', pos: 'adj.', meaning: '勤奋的；用功的', example: 'Diligent preparation reduces exam anxiety.'),
-    VocabWord(word: 'diminish', phonetic: '/dɪˈmɪnɪʃ/', pos: 'v.', meaning: '减少；减弱', example: 'Noise diminishes once you enter the study room.'),
-    VocabWord(word: 'discard', phonetic: '/dɪˈskɑːd/', pos: 'v.', meaning: '丢弃；摒弃', example: 'Discard outdated drafts after saving the final.'),
-    VocabWord(word: 'discrepancy', phonetic: '/dɪˈskrepənsi/', pos: 'n.', meaning: '差异；不一致', example: 'Check any discrepancy between the two readings.'),
-    VocabWord(word: 'discrete', phonetic: '/dɪˈskriːt/', pos: 'adj.', meaning: '离散的；独立的', example: 'Time slots are modeled as discrete periods.'),
-    VocabWord(word: 'disseminate', phonetic: '/dɪˈsemɪneɪt/', pos: 'v.', meaning: '传播；散布', example: 'Open journals disseminate research worldwide.'),
-    VocabWord(word: 'distort', phonetic: '/dɪˈstɔːt/', pos: 'v.', meaning: '扭曲；使失真', example: 'Proper cropping never distorts the original image.'),
-    VocabWord(word: 'diverge', phonetic: '/daɪˈvɜːdʒ/', pos: 'v.', meaning: '分歧；发散', example: 'Their opinions diverged on the best approach.'),
-    VocabWord(word: 'drastic', phonetic: '/ˈdræstɪk/', pos: 'adj.', meaning: '剧烈的；严厉的', example: 'Drastic climate shifts affect urban drainage.'),
-    VocabWord(word: 'elaborate', phonetic: '/ɪˈlæbərət/', pos: 'adj./v.', meaning: '详尽的；详细阐述', example: 'Please elaborate on your experimental setup.'),
-    VocabWord(word: 'eligible', phonetic: '/ˈelɪdʒəbl/', pos: 'adj.', meaning: '有资格的；符合条件的', example: 'High-GPA students are eligible for exchange.'),
-    VocabWord(word: 'eloquent', phonetic: '/ˈeləkwənt/', pos: 'adj.', meaning: '雄辩的；有说服力的', example: 'She delivered an eloquent defense presentation.'),
-    VocabWord(word: 'embody', phonetic: '/ɪmˈbɒdi/', pos: 'v.', meaning: '体现；包含', example: 'The app embodies simplicity and practicality.'),
-    VocabWord(word: 'empirical', phonetic: '/ɪmˈpɪrɪkl/', pos: 'adj.', meaning: '经验的；实证的', example: 'Hydraulics relies on both theory and empirical data.'),
-    VocabWord(word: 'encompass', phonetic: '/ɪnˈkʌmpəs/', pos: 'v.', meaning: '涵盖；包含', example: 'Environmental engineering encompasses water and air.'),
-    VocabWord(word: 'endeavor', phonetic: '/ɪnˈdevə/', pos: 'n./v.', meaning: '努力；尽力', example: 'We endeavor to make campus life smoother.'),
-    VocabWord(word: 'endorse', phonetic: '/ɪnˈdɔːs/', pos: 'v.', meaning: '赞同；背书', example: 'Classmates warmly endorsed the new widget.'),
-    VocabWord(word: 'enhance', phonetic: '/ɪnˈhɑːns/', pos: 'v.', meaning: '提高；增强', example: 'Aeration enhances biological wastewater treatment.'),
-    VocabWord(word: 'enlighten', phonetic: '/ɪnˈlaɪtn/', pos: 'v.', meaning: '启发；开导', example: 'The seminar enlightened us on membrane tech.'),
-    VocabWord(word: 'equilibrium', phonetic: '/ˌiːkwɪˈlɪbriəm/', pos: 'n.', meaning: '平衡；均衡状态', example: 'Chemical equilibrium depends on temperature.'),
-    VocabWord(word: 'eradicate', phonetic: '/ɪˈrædɪkeɪt/', pos: 'v.', meaning: '根除；消灭', example: 'Disinfection eradicates harmful pathogens.'),
-    VocabWord(word: 'escalate', phonetic: '/ˈeskəleɪt/', pos: 'v.', meaning: '升级；逐步扩大', example: 'Energy costs escalated during peak summer.'),
-    VocabWord(word: 'evaporate', phonetic: '/ɪˈvæpəreɪt/', pos: 'v.', meaning: '蒸发；消失', example: 'Surface water evaporates faster in dry wind.'),
-    VocabWord(word: 'exacerbate', phonetic: '/ɪɡˈzæsəbeɪt/', pos: 'v.', meaning: '加剧；使恶化', example: 'Blocked drains exacerbate urban waterlogging.'),
-    VocabWord(word: 'exceed', phonetic: '/ɪkˈsiːd/', pos: 'v.', meaning: '超过；超越', example: 'Do not exceed the safe pressure limit.'),
-    VocabWord(word: 'exemplify', phonetic: '/ɪɡˈzemplɪfaɪ/', pos: 'v.', meaning: '例证；成为典范', example: 'Sponge cities exemplify ecological drainage.'),
-    VocabWord(word: 'exert', phonetic: '/ɪɡˈzɜːt/', pos: 'v.', meaning: '施加；运用', example: 'Water exerts pressure on the dam wall.'),
-    VocabWord(word: 'expedite', phonetic: '/ˈekspədaɪt/', pos: 'v.', meaning: '加速；促进', example: 'Mirror servers expedite APK downloads.'),
-    VocabWord(word: 'explicit', phonetic: '/ɪkˈsplɪsɪt/', pos: 'adj.', meaning: '明确的；清晰的', example: 'Give explicit instructions for each step.'),
-    VocabWord(word: 'exploit', phonetic: '/ɪkˈsplɔɪt/', pos: 'v.', meaning: '开发利用；剥削', example: 'We should exploit geothermal heat responsibly.'),
-    VocabWord(word: 'extrapolate', phonetic: '/ɪkˈstræpəleɪt/', pos: 'v.', meaning: '推断；外推', example: 'Avoid extrapolating far beyond the dataset.'),
-    VocabWord(word: 'facilitate', phonetic: '/fəˈsɪlɪteɪt/', pos: 'v.', meaning: '促进；使便利', example: 'Multi-schedule comparison facilitates group meetings.'),
-    VocabWord(word: 'feasible', phonetic: '/ˈfiːzəbl/', pos: 'adj.', meaning: '可行的；切实的', example: 'The proposed treatment route is economically feasible.'),
-    VocabWord(word: 'fluctuate', phonetic: '/ˈflʌktʃueɪt/', pos: 'v.', meaning: '波动；起伏', example: 'Water demand fluctuates throughout the day.'),
-    VocabWord(word: 'formulate', phonetic: '/ˈfɔːmjuleɪt/', pos: 'v.', meaning: '制定；系统阐述', example: 'Formulate a clear study plan for finals.'),
-    VocabWord(word: 'foster', phonetic: '/ˈfɒstə/', pos: 'v.', meaning: '培养；促进', example: 'Team projects foster communication skills.'),
-    VocabWord(word: 'friction', phonetic: '/ˈfrɪkʃn/', pos: 'n.', meaning: '摩擦；阻力', example: 'Calculate head loss caused by pipe friction.'),
-    VocabWord(word: 'fundamental', phonetic: '/ˌfʌndəˈmentl/', pos: 'adj.', meaning: '基本的；根本的', example: 'Bernoulli equation is fundamental in hydraulics.'),
-    VocabWord(word: 'gauge', phonetic: '/ɡeɪdʒ/', pos: 'n./v.', meaning: '测量仪表；评估', example: 'Read the pressure gauge carefully.'),
-    VocabWord(word: 'gradient', phonetic: '/ˈɡreɪdiənt/', pos: 'n.', meaning: '梯度；坡度', example: 'The hydraulic gradient drives pipe flow.'),
-    VocabWord(word: 'harness', phonetic: '/ˈhɑːnɪs/', pos: 'v.', meaning: '利用；驾驭', example: 'Engineers harness hydropower cleanly.'),
-    VocabWord(word: 'hierarchy', phonetic: '/ˈhaɪərɑːki/', pos: 'n.', meaning: '层级；等级制度', example: 'Clean visual hierarchy makes UI effortless.'),
-    VocabWord(word: 'homogeneous', phonetic: '/ˌhɒməˈdʒiːniəs/', pos: 'adj.', meaning: '均质的；同类的', example: 'Stir the solution until it is homogeneous.'),
-    VocabWord(word: 'hypothesis', phonetic: '/haɪˈpɒθəsɪs/', pos: 'n.', meaning: '假设；假说', example: 'Design an experiment to test your hypothesis.'),
-    VocabWord(word: 'illuminate', phonetic: '/ɪˈluːmɪneɪt/', pos: 'v.', meaning: '照亮；阐明', example: 'Case studies illuminate abstract principles.'),
-    VocabWord(word: 'immerse', phonetic: '/ɪˈmɜːs/', pos: 'v.', meaning: '沉浸；浸没', example: 'Immerse yourself in English podcasts daily.'),
-    VocabWord(word: 'imminent', phonetic: '/ˈɪmɪnənt/', pos: 'adj.', meaning: '即将来临的', example: 'Exam week is imminent, stay steady.'),
-    VocabWord(word: 'impartial', phonetic: '/ɪmˈpɑːʃl/', pos: 'adj.', meaning: '公正的；不偏不倚的', example: 'Scientific peer review must remain impartial.'),
-    VocabWord(word: 'implement', phonetic: '/ˈɪmplɪment/', pos: 'v.', meaning: '实施；执行', example: 'We implemented five smooth splash animations.'),
-    VocabWord(word: 'implicit', phonetic: '/ɪmˈplɪsɪt/', pos: 'adj.', meaning: '含蓄的；隐含的', example: 'Read closely for implicit assumptions.'),
-    VocabWord(word: 'incentive', phonetic: '/ɪnˈsentɪv/', pos: 'n.', meaning: '激励；动机', example: 'A clear countdown gives great study incentive.'),
-    VocabWord(word: 'incorporate', phonetic: '/ɪnˈkɔːpəreɪt/', pos: 'v.', meaning: '纳入；结合', example: 'Version 1.3 incorporates classmate feedback.'),
-    VocabWord(word: 'indispensable', phonetic: '/ˌɪndɪˈspensəbl/', pos: 'adj.', meaning: '不可或缺的', example: 'Clean water is indispensable to modern cities.'),
-    VocabWord(word: 'inevitable', phonetic: '/ɪnˈevɪtəbl/', pos: 'adj.', meaning: '不可避免的', example: 'Small bugs are inevitable before testing.'),
-    VocabWord(word: 'infrastructure', phonetic: '/ˈɪnfrəstrʌktʃə/', pos: 'n.', meaning: '基础设施', example: 'Urban drainage is vital public infrastructure.'),
+  static const List<VocabWord> _fallbackCet6 = [
+    VocabWord(word: 'disposable', phonetic: "/dɪ'spozəbl/", pos: 'adj.', meaning: '可任意使用的；n. 一次性物品', example: 'disposable resources'),
+    VocabWord(word: 'peninsula', phonetic: "/pə'nɪnsələ/", pos: 'n.', meaning: '半岛', example: 'the Korean peninsula'),
+    VocabWord(word: 'canvas', phonetic: "/'kænvəs/", pos: 'n.', meaning: '帆布；画布，油画', example: 'a canvas bag'),
+    VocabWord(word: 'ambiguous', phonetic: '/æmˈbɪɡjuəs/', pos: 'adj.', meaning: '模棱两可的；含糊的', example: 'The wording of the rule is slightly ambiguous.'),
+    VocabWord(word: 'coherent', phonetic: '/kəʊˈhɪərənt/', pos: 'adj.', meaning: '连贯的；条理清晰的', example: 'Write a coherent essay with clear transitions.'),
   ];
 
-  // ==================== 雅思 IELTS 学术高频 120 词 ====================
-  static const List<VocabWord> ieltsWords = [
-    VocabWord(word: 'ubiquitous', phonetic: '/juːˈbɪkwɪtəs/', pos: 'adj.', meaning: '无处不在的', example: 'Smartphones have become ubiquitous on campus.'),
-    VocabWord(word: 'sustainable', phonetic: '/səˈsteɪnəbl/', pos: 'adj.', meaning: '可持续的', example: 'Cities need sustainable wastewater solutions.'),
-    VocabWord(word: 'resilient', phonetic: '/rɪˈzɪliənt/', pos: 'adj.', meaning: '有韧性的；能迅速恢复的', example: 'Resilient infrastructure withstands extreme storms.'),
-    VocabWord(word: 'mitigate', phonetic: '/ˈmɪtɪɡeɪt/', pos: 'v.', meaning: '减轻；缓和', example: 'Wetlands help mitigate flood risks naturally.'),
-    VocabWord(word: 'unprecedented', phonetic: '/ʌnˈpresɪdentɪd/', pos: 'adj.', meaning: '前所未有的', example: 'AI tools are evolving at an unprecedented pace.'),
-    VocabWord(word: 'pragmatic', phonetic: '/præɡˈmætɪk/', pos: 'adj.', meaning: '务实的；实用的', example: 'Engineers prefer pragmatic, testable designs.'),
-    VocabWord(word: 'paradigm', phonetic: '/ˈpærədaɪm/', pos: 'n.', meaning: '范式；典范', example: 'Circular water reuse is a new urban paradigm.'),
-    VocabWord(word: 'proliferation', phonetic: '/prəˌlɪfəˈreɪʃn/', pos: 'n.', meaning: '激增；扩散', example: 'The proliferation of sensors aids smart grids.'),
-    VocabWord(word: 'pivotal', phonetic: '/ˈpɪvətl/', pos: 'adj.', meaning: '关键的；枢纽的', example: 'Microbes play a pivotal role in bio-treatment.'),
-    VocabWord(word: 'detrimental', phonetic: '/ˌdetrɪˈmentl/', pos: 'adj.', meaning: '有害的；不利的', example: 'Lack of sleep is detrimental to memory.'),
-    VocabWord(word: 'viable', phonetic: '/ˈvaɪəbl/', pos: 'adj.', meaning: '可行的；能存活的', example: 'Membrane bioreactors are a viable option.'),
-    VocabWord(word: 'catalyst', phonetic: '/ˈkætəlɪst/', pos: 'n.', meaning: '催化剂；推动力', example: 'Curiosity is the catalyst for innovation.'),
-    VocabWord(word: 'disparity', phonetic: '/dɪˈspærəti/', pos: 'n.', meaning: '差距；悬殊', example: 'Policies seek to narrow regional disparities.'),
-    VocabWord(word: 'efficacy', phonetic: '/ˈefɪkəsi/', pos: 'n.', meaning: '功效；有效性', example: 'Lab tests proved the efficacy of ozone disinfection.'),
-    VocabWord(word: 'ephemeral', phonetic: '/ɪˈfemərəl/', pos: 'adj.', meaning: '短暂的；转瞬即逝的', example: 'Trends are ephemeral, but fundamentals last.'),
-    VocabWord(word: 'equilibrium', phonetic: '/ˌiːkwɪˈlɪbriəm/', pos: 'n.', meaning: '平衡状态', example: 'Ecosystems rely on a delicate equilibrium.'),
-    VocabWord(word: 'fluctuation', phonetic: '/ˌflʌktʃuˈeɪʃn/', pos: 'n.', meaning: '波动；起伏', example: 'Seasonal fluctuations alter river discharge.'),
-    VocabWord(word: 'implication', phonetic: '/ˌɪmplɪˈkeɪʃn/', pos: 'n.', meaning: '含义；潜在影响', example: 'Consider the long-term implications of climate shift.'),
-    VocabWord(word: 'incentivize', phonetic: '/ɪnˈsentɪvaɪz/', pos: 'v.', meaning: '激励；鼓励', example: 'Subsidies incentivize factories to recycle water.'),
-    VocabWord(word: 'inherent', phonetic: '/ɪnˈhɪərənt/', pos: 'adj.', meaning: '固有的；内在的', example: 'Every measurement has inherent uncertainty.'),
-    VocabWord(word: 'intermittent', phonetic: '/ˌɪntəˈmɪtənt/', pos: 'adj.', meaning: '间歇性的', example: 'Intermittent aeration saves electricity.'),
-    VocabWord(word: 'intricate', phonetic: '/ˈɪntrɪkət/', pos: 'adj.', meaning: '错综复杂的；精细的', example: 'Urban pipe networks form an intricate web.'),
-    VocabWord(word: 'jeopardize', phonetic: '/ˈdʒepədaɪz/', pos: 'v.', meaning: '危及；损害', example: 'Skipping safety checks can jeopardize results.'),
-    VocabWord(word: 'lucrative', phonetic: '/ˈluːkrətɪv/', pos: 'adj.', meaning: '利润丰厚的', example: 'Green tech is becoming a lucrative industry.'),
-    VocabWord(word: 'magnitude', phonetic: '/ˈmæɡnɪtjuːd/', pos: 'n.', meaning: '量级；重要性', example: 'Estimate the order of magnitude first.'),
-    VocabWord(word: 'mandatory', phonetic: '/ˈmændətəri/', pos: 'adj.', meaning: '强制的；必修的', example: 'Lab safety training is mandatory for all.'),
-    VocabWord(word: 'meticulous', phonetic: '/məˈtɪkjələs/', pos: 'adj.', meaning: '一丝不苟的', example: 'Meticulous record-keeping makes reports shine.'),
-    VocabWord(word: 'momentum', phonetic: '/məʊˈmentəm/', pos: 'n.', meaning: '动量；势头', example: 'Build steady momentum early in the term.'),
-    VocabWord(word: 'negligible', phonetic: '/ˈneɡlɪdʒəbl/', pos: 'adj.', meaning: '微不足道的；可忽略的', example: 'Heat loss was negligible in the insulated tube.'),
-    VocabWord(word: 'nuance', phonetic: '/ˈnjuːɑːns/', pos: 'n.', meaning: '细微差别', example: 'Good essays capture the nuances of the topic.'),
-    VocabWord(word: 'obsolete', phonetic: '/ˌɒbsəˈliːt/', pos: 'adj.', meaning: '过时的；淘汰的', example: 'Digital tools made manual drafting obsolete.'),
-    VocabWord(word: 'optimal', phonetic: '/ˈɒptɪməl/', pos: 'adj.', meaning: '最佳的；最优的', example: 'Find the optimal dosage of coagulant.'),
-    VocabWord(word: 'oscillate', phonetic: '/ˈɒsɪleɪt/', pos: 'v.', meaning: '振荡；摆动', example: 'Pressure readings oscillated briefly before settling.'),
-    VocabWord(word: 'paradox', phonetic: '/ˈpærədɒks/', pos: 'n.', meaning: '悖论；自相矛盾', example: 'Efficiency gains can create a consumption paradox.'),
-    VocabWord(word: 'pervasive', phonetic: '/pəˈveɪsɪv/', pos: 'adj.', meaning: '普遍存在的；渗透的', example: 'Microplastics have become a pervasive concern.'),
-    VocabWord(word: 'plausible', phonetic: '/ˈplɔːzəbl/', pos: 'adj.', meaning: '合理的；貌似可信的', example: 'That is a plausible explanation for the anomaly.'),
-    VocabWord(word: 'precarious', phonetic: '/prɪˈkeəriəs/', pos: 'adj.', meaning: '不稳定的；危险的', example: 'Coastal aquifers face a precarious balance.'),
-    VocabWord(word: 'precedent', phonetic: '/ˈpresɪdənt/', pos: 'n.', meaning: '先例；前例', example: 'Munich set a precedent in urban river restoration.'),
-    VocabWord(word: 'predominant', phonetic: '/prɪˈdɒmɪnənt/', pos: 'adj.', meaning: '占主导的；显著的', example: 'Nitrogen is the predominant gas in Earth air.'),
-    VocabWord(word: 'prerequisite', phonetic: '/ˌpriːˈrekwəzɪt/', pos: 'n./adj.', meaning: '先决条件；必备的', example: 'Calculus is a prerequisite for fluid mechanics.'),
-    VocabWord(word: 'prevalent', phonetic: '/ˈprevələnt/', pos: 'adj.', meaning: '流行的；普遍的', example: 'Online learning is prevalent in higher education.'),
-    VocabWord(word: 'profound', phonetic: '/prəˈfaʊnd/', pos: 'adj.', meaning: '深刻的；深远的', example: 'Clean sanitation had a profound impact on health.'),
-    VocabWord(word: 'prohibit', phonetic: '/prəˈhɪbɪt/', pos: 'v.', meaning: '禁止；阻止', example: 'Strict laws prohibit untreated sewage discharge.'),
-    VocabWord(word: 'prominent', phonetic: '/ˈprɒmɪnənt/', pos: 'adj.', meaning: '突出的；著名的', example: 'TUM is a prominent technical university in Europe.'),
-    VocabWord(word: 'propagate', phonetic: '/ˈprɒpəɡeɪt/', pos: 'v.', meaning: '传播；繁殖', example: 'Pressure waves propagate rapidly through water.'),
-    VocabWord(word: 'proximity', phonetic: '/prɒkˈsɪməti/', pos: 'n.', meaning: '邻近；接近', example: 'Proximity to labs makes research convenient.'),
-    VocabWord(word: 'quantify', phonetic: '/ˈkwɒntɪfaɪ/', pos: 'v.', meaning: '量化；用数量表示', example: 'We need to quantify the carbon footprint.'),
-    VocabWord(word: 'ramification', phonetic: '/ˌræmɪfɪˈkeɪʃn/', pos: 'n.', meaning: '衍生后果；影响', example: 'Consider the ecological ramifications of dams.'),
-    VocabWord(word: 'rationale', phonetic: '/ˌræʃəˈnɑːl/', pos: 'n.', meaning: '基本原理；理由', example: 'Explain the rationale behind your design choice.'),
-    VocabWord(word: 'reciprocal', phonetic: '/rɪˈsɪprəkl/', pos: 'adj.', meaning: '互惠的；相互的', example: 'Good mentorship is a reciprocal relationship.'),
-    VocabWord(word: 'reconcile', phonetic: '/ˈrekənsaɪl/', pos: 'v.', meaning: '调和；使一致', example: 'Cities must reconcile growth with conservation.'),
-    VocabWord(word: 'redundant', phonetic: '/rɪˈdʌndənt/', pos: 'adj.', meaning: '多余的；冗余的', example: 'Remove redundant steps to streamline the flow.'),
-    VocabWord(word: 'refine', phonetic: '/rɪˈfaɪn/', pos: 'v.', meaning: '精炼；改进', example: 'Refine your draft before submitting the paper.'),
-    VocabWord(word: 'refute', phonetic: '/rɪˈfjuːt/', pos: 'v.', meaning: '反驳；驳倒', example: 'Controlled experiments refuted the earlier claim.'),
-    VocabWord(word: 'reiterate', phonetic: '/riːˈɪtəreɪt/', pos: 'v.', meaning: '重申；反复强调', example: 'The lecturer reiterated the key exam topics.'),
-    VocabWord(word: 'rejuvenate', phonetic: '/rɪˈdʒuːvəneɪt/', pos: 'v.', meaning: '使恢复活力', example: 'A short walk can rejuvenate a tired mind.'),
-    VocabWord(word: 'remedial', phonetic: '/rɪˈmiːdiəl/', pos: 'adj.', meaning: '补救的；修复的', example: 'Remedial measures restored the polluted stream.'),
-    VocabWord(word: 'renowned', phonetic: '/rɪˈnaʊnd/', pos: 'adj.', meaning: '著名的；享有盛誉的', example: 'Germany is renowned for precision engineering.'),
-    VocabWord(word: 'replenish', phonetic: '/rɪˈplenɪʃ/', pos: 'v.', meaning: '补充；重新装满', example: 'Rainwater harvesting helps replenish aquifers.'),
-    VocabWord(word: 'replicate', phonetic: '/ˈreplɪkeɪt/', pos: 'v.', meaning: '复制；复现', example: 'Good science should be easy to replicate.'),
-    VocabWord(word: 'repercussion', phonetic: '/ˌriːpəˈkʌʃn/', pos: 'n.', meaning: '反响；不良后果', example: 'Neglecting maintenance has costly repercussions.'),
-    VocabWord(word: 'reservoir', phonetic: '/ˈrezəvwɑː/', pos: 'n.', meaning: '水库；蓄水池', example: 'The reservoir supplies drinking water to the town.'),
-    VocabWord(word: 'residual', phonetic: '/rɪˈzɪdjuəl/', pos: 'adj.', meaning: '残留的；剩余的', example: 'Measure residual chlorine at the tap.'),
-    VocabWord(word: 'rigorous', phonetic: '/ˈrɪɡərəs/', pos: 'adj.', meaning: '严谨的；严格的', example: 'Rigorous verification prevents costly errors.'),
-    VocabWord(word: 'robust', phonetic: '/rəʊˈbʌst/', pos: 'adj.', meaning: '稳健的；强健的', example: 'Build a robust fallback when mirrors fail.'),
-    VocabWord(word: 'rudimentary', phonetic: '/ˌruːdɪˈmentri/', pos: 'adj.', meaning: '基础的；初步的', example: 'Even rudimentary German helps in daily life.'),
-    VocabWord(word: 'salient', phonetic: '/ˈseɪliənt/', pos: 'adj.', meaning: '显著的；突出的', example: 'Highlight the salient findings in the abstract.'),
-    VocabWord(word: 'scarcity', phonetic: '/ˈskeəsəti/', pos: 'n.', meaning: '稀缺；短缺', example: 'Water scarcity drives desalination research.'),
-    VocabWord(word: 'scrutinize', phonetic: '/ˈskruːtənaɪz/', pos: 'v.', meaning: '仔细审查', example: 'Scrutinize every formula before the quiz.'),
-    VocabWord(word: 'sediment', phonetic: '/ˈsedɪmənt/', pos: 'n.', meaning: '沉淀物；泥沙', example: 'Settling tanks remove heavy sediment first.'),
-    VocabWord(word: 'simulate', phonetic: '/ˈsɪmjuleɪt/', pos: 'v.', meaning: '模拟；仿真', example: 'Software can simulate urban pipe networks.'),
-    VocabWord(word: 'simultaneous', phonetic: '/ˌsɪmlˈteɪniəs/', pos: 'adj.', meaning: '同时发生的', example: 'Simultaneous nitrification saves reactor space.'),
-    VocabWord(word: 'skeptical', phonetic: '/ˈskeptɪkl/', pos: 'adj.', meaning: '持怀疑态度的', example: 'Stay skeptical of unverified online claims.'),
-    VocabWord(word: 'solubility', phonetic: '/ˌsɒljəˈbɪləti/', pos: 'n.', meaning: '溶解度', example: 'Gas solubility decreases as water warms.'),
-    VocabWord(word: 'sophisticated', phonetic: '/səˈfɪstɪkeɪtɪd/', pos: 'adj.', meaning: '精密的；复杂的', example: 'Modern plants use sophisticated automation.'),
-    VocabWord(word: 'sporadic', phonetic: '/spəˈrædɪk/', pos: 'adj.', meaning: '零星的；偶发的', example: 'Sporadic rain is not enough to end drought.'),
-    VocabWord(word: 'stagnant', phonetic: '/ˈstæɡnənt/', pos: 'adj.', meaning: '停滞的；不流动的', example: 'Stagnant water easily breeds algae.'),
-    VocabWord(word: 'stipulate', phonetic: '/ˈstɪpjuleɪt/', pos: 'v.', meaning: '规定；约定', example: 'Regulations stipulate strict discharge limits.'),
-    VocabWord(word: 'stratify', phonetic: '/ˈstrætɪfaɪ/', pos: 'v.', meaning: '分层；成层', example: 'Deep lakes thermally stratify in summer.'),
-    VocabWord(word: 'stringent', phonetic: '/ˈstrɪndʒənt/', pos: 'adj.', meaning: '严格的；严厉的', example: 'Europe enforces stringent water quality norms.'),
-    VocabWord(word: 'subsequent', phonetic: '/ˈsʌbsɪkwənt/', pos: 'adj.', meaning: '随后的；后续的', example: 'Subsequent filtration polishes the effluent.'),
-    VocabWord(word: 'substantial', phonetic: '/səbˈstænʃl/', pos: 'adj.', meaning: '大量的；实质性的', example: 'The upgrade brought substantial speed gains.'),
-    VocabWord(word: 'substantiate', phonetic: '/səbˈstænʃieɪt/', pos: 'v.', meaning: '证实；用证据支持', example: 'Use lab charts to substantiate your claim.'),
-    VocabWord(word: 'subtle', phonetic: '/ˈsʌtl/', pos: 'adj.', meaning: '微妙的；细腻的', example: 'Subtle glass borders elevate the UI feel.'),
-    VocabWord(word: 'succinct', phonetic: '/səkˈsɪŋkt/', pos: 'adj.', meaning: '简明扼要的', example: 'Keep your email to professors polite and succinct.'),
-    VocabWord(word: 'superficial', phonetic: '/ˌsuːpəˈfɪʃl/', pos: 'adj.', meaning: '肤浅的；表面的', example: 'Avoid superficial reading of core textbooks.'),
-    VocabWord(word: 'supplement', phonetic: '/ˈsʌplɪment/', pos: 'n./v.', meaning: '补充；增补', example: 'Online lectures supplement classroom notes.'),
-    VocabWord(word: 'surge', phonetic: '/sɜːdʒ/', pos: 'n./v.', meaning: '激增；涌动', example: 'Storm runoff causes a sudden flow surge.'),
-    VocabWord(word: 'surpass', phonetic: '/səˈpɑːs/', pos: 'v.', meaning: '超越；胜过', example: 'Her IELTS score surpassed the admission bar.'),
-    VocabWord(word: 'susceptible', phonetic: '/səˈseptəbl/', pos: 'adj.', meaning: '易受影响的', example: 'Shallow wells are susceptible to runoff.'),
-    VocabWord(word: 'synergy', phonetic: '/ˈsɪnədʒi/', pos: 'n.', meaning: '协同效应', example: 'There is great synergy between study and rest.'),
-    VocabWord(word: 'synthesize', phonetic: '/ˈsɪnθəsaɪz/', pos: 'v.', meaning: '综合；合成', example: 'Synthesize key points from three papers.'),
-    VocabWord(word: 'tangible', phonetic: '/ˈtændʒəbl/', pos: 'adj.', meaning: '有形的；切实的', example: 'Daily word practice brings tangible progress.'),
-    VocabWord(word: 'tentative', phonetic: '/ˈtentətɪv/', pos: 'adj.', meaning: '暂定的；试探性的', example: 'The exam timetable is tentative until confirmed.'),
-    VocabWord(word: 'threshold', phonetic: '/ˈθreʃhəʊld/', pos: 'n.', meaning: '阈值；门槛', example: 'Keep turbidity well below the threshold.'),
-    VocabWord(word: 'thrive', phonetic: '/θraɪv/', pos: 'v.', meaning: '茁壮成长；繁荣', example: 'Aerobic bacteria thrive in oxygenated tanks.'),
-    VocabWord(word: 'trajectory', phonetic: '/trəˈdʒektəri/', pos: 'n.', meaning: '轨迹；发展路径', example: 'Plan your academic trajectory step by step.'),
-    VocabWord(word: 'tranquil', phonetic: '/ˈtræŋkwɪl/', pos: 'adj.', meaning: '宁静的；平静的', example: 'The library is tranquil in the early morning.'),
-    VocabWord(word: 'transcend', phonetic: '/trænˈsend/', pos: 'v.', meaning: '超越；胜过', example: 'Great design transcends short-lived fads.'),
-    VocabWord(word: 'transient', phonetic: '/ˈtrænziənt/', pos: 'adj.', meaning: '短暂的；瞬态的', example: 'Analyze transient pressure waves in pipelines.'),
-    VocabWord(word: 'transparent', phonetic: '/trænsˈpærənt/', pos: 'adj.', meaning: '透明的；清晰的', example: 'Transparent glass cards keep wallpapers visible.'),
-    VocabWord(word: 'trivial', phonetic: '/ˈtrɪviəl/', pos: 'adj.', meaning: '琐碎的；微不足道的', example: 'Do not spend hours on trivial formatting.'),
-    VocabWord(word: 'turbulent', phonetic: '/ˈtɜːbjələnt/', pos: 'adj.', meaning: '湍流的；动荡的', example: 'High Reynolds numbers indicate turbulent flow.'),
-    VocabWord(word: 'unanimous', phonetic: '/juˈnænɪməs/', pos: 'adj.', meaning: '全体一致的', example: 'The group reached a unanimous meeting time.'),
-    VocabWord(word: 'undermine', phonetic: '/ˌʌndəˈmaɪn/', pos: 'v.', meaning: '削弱；破坏', example: 'Procrastination can undermine exam confidence.'),
-    VocabWord(word: 'unify', phonetic: '/ˈjuːnɪfaɪ/', pos: 'v.', meaning: '统一；整合', example: 'Unify all dialogs with one frosted glass style.'),
-    VocabWord(word: 'uphold', phonetic: '/ʌpˈhəʊld/', pos: 'v.', meaning: '维护；坚持', example: 'Uphold academic integrity in every report.'),
-    VocabWord(word: 'utilize', phonetic: '/ˈjuːtəlaɪz/', pos: 'v.', meaning: '利用；使用', example: 'Utilize spare gaps between classes wisely.'),
-    VocabWord(word: 'validate', phonetic: '/ˈvælɪdeɪt/', pos: 'v.', meaning: '验证；确认有效', example: 'Run tests to validate your calculation model.'),
-    VocabWord(word: 'versatile', phonetic: '/ˈvɜːsətaɪl/', pos: 'adj.', meaning: '多功能的；多才多艺的', example: 'Activated carbon is a versatile adsorbent.'),
-    VocabWord(word: 'vicinity', phonetic: '/vəˈsɪnəti/', pos: 'n.', meaning: '附近；邻近地区', example: 'There are several quiet cafes in the vicinity.'),
-    VocabWord(word: 'vigorous', phonetic: '/ˈvɪɡərəs/', pos: 'adj.', meaning: '精力充沛的；剧烈的', example: 'Vigorous mixing accelerates coagulation.'),
-    VocabWord(word: 'viscosity', phonetic: '/vɪˈskɒsəti/', pos: 'n.', meaning: '粘度；粘性', example: 'Water viscosity drops as temperature rises.'),
-    VocabWord(word: 'volatile', phonetic: '/ˈvɒlətaɪl/', pos: 'adj.', meaning: '易挥发的；不稳定的', example: 'Store volatile organic solvents tightly sealed.'),
-    VocabWord(word: 'vulnerable', phonetic: '/ˈvʌlnərəbl/', pos: 'adj.', meaning: '脆弱的；易受伤害的', example: 'Wetlands are vulnerable to urban expansion.'),
-    VocabWord(word: 'warrant', phonetic: '/ˈwɒrənt/', pos: 'v./n.', meaning: '值得；证明合理', example: 'Anomalous data points warrant a retest.'),
-    VocabWord(word: 'watershed', phonetic: '/ˈwɔːtəʃed/', pos: 'n.', meaning: '流域；分水岭；转折点', example: 'Manage runoff across the entire watershed.'),
-    VocabWord(word: 'widespread', phonetic: '/ˈwaɪdspred/', pos: 'adj.', meaning: '广泛的；普遍的', example: 'Smart meters have gained widespread adoption.'),
-    VocabWord(word: 'yield', phonetic: '/jiːld/', pos: 'v./n.', meaning: '产出；屈服；产量', example: 'Steady effort yields impressive results.'),
-    VocabWord(word: 'zealous', phonetic: '/ˈzeləs/', pos: 'adj.', meaning: '热情的；热心的', example: 'She is zealous about environmental protection.'),
+  static const List<VocabWord> _fallbackIelts = [
+    VocabWord(word: 'load', phonetic: '/lod/', pos: 'v.', meaning: '装载；装；n. 负荷', example: 'Have you finished loading up?'),
+    VocabWord(word: 'bounce', phonetic: '/baʊns/', pos: 'v.', meaning: '弹起，反弹；n. 活力，精力', example: 'Stop bouncing up and down on the sofa.'),
+    VocabWord(word: 'typhoon', phonetic: "/taɪ'fʊn/", pos: 'n.', meaning: '台风，强热带风暴', example: 'The coastal city prepared well for the typhoon.'),
+    VocabWord(word: 'sustainable', phonetic: '/səˈsteɪnəbl/', pos: 'adj.', meaning: '可持续的；环保的', example: 'Cities need sustainable water management systems.'),
+    VocabWord(word: 'mitigate', phonetic: '/ˈmɪtɪɡeɪt/', pos: 'v.', meaning: '减轻；缓和', example: 'Green roofs help mitigate urban heat islands.'),
   ];
 }

@@ -433,7 +433,7 @@ class HomeScreen extends StatelessWidget {
                 if (settings.dailyCardMode == DailyCardMode.word) ...[
                   const SizedBox(height: 16),
                   Text(
-                    '选择词库（纯离线内置 360 词）',
+                    '选择词库（纯离线完整大词库 · 共 ${VocabRepository.totalKnownCount} 词）',
                     style: TextStyle(
                       fontSize: 12.5,
                       fontWeight: FontWeight.w700,
@@ -446,10 +446,11 @@ class HomeScreen extends StatelessWidget {
                     runSpacing: 8,
                     children: WordBookType.values.map((book) {
                       final selected = settings.wordBook == book;
+                      final cnt = VocabRepository.totalCountFor(book);
                       return ChoiceChip(
                         selected: selected,
                         showCheckmark: false,
-                        label: Text('${book.label} (${book.shortCode})'),
+                        label: Text('${book.label} ${book.shortCode} · $cnt词'),
                         onSelected: (_) {
                           controller.updateThemeSettings(
                             settings.copyWith(wordBook: book),
@@ -696,6 +697,15 @@ class HomeScreen extends StatelessWidget {
                 ),
               ],
               const Spacer(),
+              Text(
+                '已掌握 ${controller.currentWordBookMasteredCount}/${controller.currentWordBookTotal}',
+                style: TextStyle(
+                  fontSize: 10.8,
+                  fontWeight: FontWeight.w600,
+                  color: scheme.onSurfaceVariant.withValues(alpha: 0.85),
+                ),
+              ),
+              const SizedBox(width: 6),
               InkWell(
                 borderRadius: BorderRadius.circular(8),
                 onTap: () {
@@ -1253,19 +1263,9 @@ class HomeScreen extends StatelessWidget {
         if (todayCourses.isEmpty)
           GlassCard(
             opacityOverride: cardAlpha,
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
             child: Column(
               children: [
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(18),
-                  child: Image.asset(
-                    'assets/images/fuli_mascot.jpg',
-                    width: 106,
-                    height: 106,
-                    fit: BoxFit.cover,
-                  ),
-                ),
-                const SizedBox(height: 14),
                 Text(
                   isVacationMode
                       ? '当前处于假期中，好好享受悠闲时光吧~'

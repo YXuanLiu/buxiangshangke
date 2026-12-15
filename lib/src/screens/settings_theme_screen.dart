@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+import '../data/vocab_data.dart';
 import '../services/update_changelog_service.dart';
 import '../state/app_controller.dart';
 import '../theme/app_theme.dart';
@@ -256,7 +257,7 @@ class SettingsThemeScreen extends StatelessWidget {
                 if (settings.dailyCardMode == DailyCardMode.word) ...[
                   const SizedBox(height: 16),
                   Text(
-                    '选择词库（内置纯离线 360 核心高频词）',
+                    '选择词库（纯离线完整大词库 · 共 ${VocabRepository.totalKnownCount} 词）',
                     style: TextStyle(
                       fontSize: 12.5,
                       fontWeight: FontWeight.w700,
@@ -268,10 +269,11 @@ class SettingsThemeScreen extends StatelessWidget {
                     spacing: 8,
                     runSpacing: 8,
                     children: WordBookType.values.map((book) {
+                      final cnt = VocabRepository.totalCountFor(book);
                       return ChoiceChip(
                         selected: settings.wordBook == book,
                         showCheckmark: false,
-                        label: Text('${book.label} (${book.shortCode})'),
+                        label: Text('${book.label} ${book.shortCode} · $cnt词'),
                         onSelected: (_) {
                           controller.updateThemeSettings(
                             settings.copyWith(wordBook: book),

@@ -99,6 +99,14 @@ class AppController extends ChangeNotifier {
   bool isWordMastered(VocabWord word) =>
       _masteredWords.contains(_wordMasterKey(word));
 
+  int get currentWordBookTotal =>
+      VocabRepository.totalCountFor(_themeSettings.wordBook);
+
+  int get currentWordBookMasteredCount {
+    final prefix = '${_themeSettings.wordBook.name}:';
+    return _masteredWords.where((k) => k.startsWith(prefix)).length;
+  }
+
   /// 合并用户自定义倒数日 + 未结束的教务考试（当 autoExamCountdown 开启时）
   List<CountdownItem> get mergedActiveCountdowns {
     final now = DateTime.now();
@@ -205,6 +213,15 @@ class AppController extends ChangeNotifier {
     final existingKeys = storage.loadKnownGradeKeys();
     if (existingKeys == null && _grades.isNotEmpty) {
       await storage.saveKnownGradeKeys(_grades.map(_gradeSignature).toSet());
+    }
+
+    if (_themeSettings.dailyCardMode == DailyCardMode.word) {
+      await VocabRepository.ensureLoaded(_themeSettings.wordBook);
+    } else {
+      // 后台静默预热默认词库，切换时瞬时可用
+      VocabRepository.ensureLoaded(_themeSettings.wordBook).then((_) {
+        notifyListeners();
+      });
     }
 
     await _syncWidget();
@@ -528,6 +545,10 @@ class AppController extends ChangeNotifier {
 
     if (iconChanged) {
       await notifyWidget.switchLauncherIcon(next.launcherIconKey);
+    }
+    if (next.dailyCardMode == DailyCardMode.word &&
+        (dailyCardChanged || !VocabRepository.isLoaded(next.wordBook))) {
+      await VocabRepository.ensureLoaded(next.wordBook);
     }
     if (dailyCardChanged) {
       await _syncWidget();
