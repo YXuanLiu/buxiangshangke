@@ -1,12 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../data/vocab_data.dart';
 import '../models/models.dart';
 import '../state/app_controller.dart';
 import '../theme/app_theme.dart';
 import '../widgets/course_detail_sheet.dart';
 import '../widgets/dynamic_background.dart';
+import '../widgets/glass_modal.dart';
 import 'login_screen.dart';
 import 'memo_countdown_screen.dart';
+import 'school_calendar_screen.dart';
 
 class HomeScreen extends StatelessWidget {
   final AppController controller;
@@ -93,24 +96,39 @@ class HomeScreen extends StatelessWidget {
       });
 
     // 计算距离本学期结束放假的剩余天数（第 totalWeeks 周结束后次日放假）
-    final vacationStart = controller.profile.semesterStartMonday.add(
-      Duration(days: totalWeeks * 7),
+    final semStart = DateTime(
+      controller.profile.semesterStartMonday.year,
+      controller.profile.semesterStartMonday.month,
+      controller.profile.semesterStartMonday.day,
     );
+    final vacationStart = semStart.add(Duration(days: totalWeeks * 7));
     final todayDate = DateTime(now.year, now.month, now.day);
+    final daysBeforeStart = semStart.difference(todayDate).inDays;
     final daysToVacation = vacationStart.difference(todayDate).inDays;
-    final progressRatio = (curWeek / totalWeeks).clamp(0.05, 1.0);
+    final bool isVacationMode =
+        controller.hasSavedData && (daysBeforeStart > 0 || daysToVacation <= 0);
+    final progressRatio = daysBeforeStart > 0
+        ? 0.0
+        : (daysToVacation <= 0 ? 1.0 : (curWeek / totalWeeks).clamp(0.05, 1.0));
 
     final quote = controller.todayQuote;
     final nowMinutes = now.hour * 60 + now.minute;
 
-    final headerWidget = _buildHeader(context, now, curWeek, cardAlpha);
-    final quoteCard = _buildQuoteCard(context, quote, cardAlpha);
+    final headerWidget = _buildHeader(
+      context,
+      now,
+      curWeek,
+      cardAlpha,
+      isVacationMode: isVacationMode,
+    );
+    final Widget? dailyCard = _buildDailyCard(context, quote, cardAlpha);
     final holidayBar = _buildVacationAndCountdownSection(
       context,
       now: now,
       curWeek: curWeek,
       totalWeeks: totalWeeks,
       daysToVacation: daysToVacation,
+      daysBeforeStart: daysBeforeStart,
       progress: progressRatio,
       cardAlpha: cardAlpha,
     );
@@ -123,6 +141,8 @@ class HomeScreen extends StatelessWidget {
       seed: seed,
       brightness: brightness,
       cardAlpha: cardAlpha,
+      isVacationMode: isVacationMode,
+      daysBeforeStart: daysBeforeStart,
     );
     final examSection = upcomingExams.isEmpty
         ? const SizedBox.shrink()
@@ -156,8 +176,10 @@ class HomeScreen extends StatelessWidget {
                       flex: 5,
                       child: Column(
                         children: [
-                          quoteCard,
-                          const SizedBox(height: 12),
+                          if (dailyCard != null) ...[
+                            dailyCard,
+                            const SizedBox(height: 12),
+                          ],
                           holidayBar,
                           const SizedBox(height: 10),
                           memoCompactCard,
@@ -181,8 +203,10 @@ class HomeScreen extends StatelessWidget {
             children: [
               headerWidget,
               const SizedBox(height: 14),
-              quoteCard,
-              const SizedBox(height: 10),
+              if (dailyCard != null) ...[
+                dailyCard,
+                const SizedBox(height: 10),
+              ],
               holidayBar,
               const SizedBox(height: 10),
               memoCompactCard,
@@ -203,8 +227,9 @@ class HomeScreen extends StatelessWidget {
     BuildContext context,
     DateTime now,
     int curWeek,
-    double cardAlpha,
-  ) {
+    double cardAlpha, {
+    bool isVacationMode = false,
+  }) {
     final scheme = Theme.of(context).colorScheme;
     return Column(
       children: [
@@ -212,53 +237,73 @@ class HomeScreen extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
             Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    '${now.month}月${now.day}日 · ${_weekdayNames[now.weekday - 1]}',
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w500,
-                      color: scheme.onSurfaceVariant,
-                    ),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(14),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) =>
+                        SchoolCalendarScreen(controller: controller),
                   ),
-                  const SizedBox(height: 3),
-                  Wrap(
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    spacing: 8,
-                    runSpacing: 4,
-                    children: [
-                      Text(
-                        '第 $curWeek 周',
-                        style: TextStyle(
-                          fontSize: 25,
-                          fontWeight: FontWeight.w800,
-                          color: scheme.onSurface,
-                          letterSpacing: -0.4,
-                        ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '${now.month}月${now.day}日 · ${_weekdayNames[now.weekday - 1]}',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w500,
+                        color: scheme.onSurfaceVariant,
                       ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 3.5,
-                        ),
-                        decoration: BoxDecoration(
-                          color: scheme.primary.withValues(alpha: 0.14),
-                          borderRadius: BorderRadius.circular(20),
-                        ),
-                        child: Text(
-                          controller.profile.currentSemesterLabel,
+                    ),
+                    const SizedBox(height: 3),
+                    Wrap(
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 8,
+                      runSpacing: 4,
+                      children: [
+                        Text(
+                          isVacationMode ? '假期中' : '第 $curWeek 周',
                           style: TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w600,
-                            color: scheme.primary,
+                            fontSize: 25,
+                            fontWeight: FontWeight.w800,
+                            color: scheme.onSurface,
+                            letterSpacing: -0.4,
                           ),
                         ),
-                      ),
-                    ],
-                  ),
-                ],
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 3.5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: scheme.primary.withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.calendar_month_rounded,
+                                size: 12.5,
+                                color: scheme.primary,
+                              ),
+                              const SizedBox(width: 4),
+                              Text(
+                                '${controller.profile.currentSemesterLabel} · 校历',
+                                style: TextStyle(
+                                  fontSize: 11.2,
+                                  fontWeight: FontWeight.w600,
+                                  color: scheme.primary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
               ),
             ),
             GlassCard(
@@ -311,6 +356,375 @@ class HomeScreen extends StatelessWidget {
           ),
         ],
       ],
+    );
+  }
+
+  Widget? _buildDailyCard(
+    BuildContext context,
+    dynamic quote,
+    double cardAlpha,
+  ) {
+    switch (controller.themeSettings.dailyCardMode) {
+      case DailyCardMode.off:
+        return null;
+      case DailyCardMode.word:
+        return _buildWordCard(context, cardAlpha);
+      case DailyCardMode.quote:
+        return _buildQuoteCard(context, quote, cardAlpha);
+    }
+  }
+
+  Future<void> _showDailyCardSettingsSheet(BuildContext context) async {
+    await showGlassBottomSheet<void>(
+      context: context,
+      builder: (ctx) => ListenableBuilder(
+        listenable: controller,
+        builder: (ctx, _) {
+          final scheme = Theme.of(ctx).colorScheme;
+          final settings = controller.themeSettings;
+          return Padding(
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 26),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(Icons.tune_rounded, color: scheme.primary, size: 20),
+                    const SizedBox(width: 8),
+                    const Text(
+                      '主页每日卡片设置',
+                      style: TextStyle(
+                        fontSize: 16.5,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  '可切换每日一句、每日背词或完全关闭，并同步联动桌面课表小组件',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(height: 14),
+                SegmentedButton<DailyCardMode>(
+                  showSelectedIcon: false,
+                  segments: DailyCardMode.values
+                      .map(
+                        (m) => ButtonSegment(
+                          value: m,
+                          label: Text(
+                            m.label,
+                            style: const TextStyle(fontSize: 12.5),
+                          ),
+                        ),
+                      )
+                      .toList(),
+                  selected: {settings.dailyCardMode},
+                  onSelectionChanged: (s) {
+                    controller.updateThemeSettings(
+                      settings.copyWith(dailyCardMode: s.first),
+                    );
+                  },
+                ),
+                if (settings.dailyCardMode == DailyCardMode.word) ...[
+                  const SizedBox(height: 16),
+                  Text(
+                    '选择词库（纯离线内置 360 词）',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                      color: scheme.onSurface,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: WordBookType.values.map((book) {
+                      final selected = settings.wordBook == book;
+                      return ChoiceChip(
+                        selected: selected,
+                        showCheckmark: false,
+                        label: Text('${book.label} (${book.shortCode})'),
+                        onSelected: (_) {
+                          controller.updateThemeSettings(
+                            settings.copyWith(wordBook: book),
+                          );
+                        },
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 14),
+                  Text(
+                    '每日推送词数',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                      color: scheme.onSurface,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    children: const [1, 3, 5, 10].map((cnt) {
+                      final selected = settings.dailyWordCount == cnt;
+                      return ChoiceChip(
+                        selected: selected,
+                        showCheckmark: false,
+                        label: Text('每天 $cnt 词'),
+                        onSelected: (_) {
+                          controller.updateThemeSettings(
+                            settings.copyWith(dailyWordCount: cnt),
+                          );
+                        },
+                      );
+                    }).toList(),
+                  ),
+                ],
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildWordCard(BuildContext context, double cardAlpha) {
+    final scheme = Theme.of(context).colorScheme;
+    final settings = controller.themeSettings;
+    final words = controller.todayWords;
+    final VocabWord? word = controller.activeTodayWord;
+    if (word == null) return const SizedBox.shrink();
+
+    final curIdx = controller.currentWordIndex.clamp(0, words.length - 1);
+    final mastered = controller.isWordMastered(word);
+
+    return GlassCard(
+      opacityOverride: cardAlpha,
+      padding: const EdgeInsets.fromLTRB(16, 13, 14, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.translate_rounded, size: 17, color: scheme.primary),
+              const SizedBox(width: 6),
+              Text(
+                '每日单词 · ${settings.wordBook.shortCode}',
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0.3,
+                  color: scheme.primary,
+                ),
+              ),
+              const SizedBox(width: 6),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1.5),
+                decoration: BoxDecoration(
+                  color: scheme.primary.withValues(alpha: 0.13),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Text(
+                  '${curIdx + 1}/${words.length}',
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w800,
+                    color: scheme.primary,
+                  ),
+                ),
+              ),
+              const Spacer(),
+              InkWell(
+                borderRadius: BorderRadius.circular(8),
+                onTap: () => controller.toggleWordMastered(word),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 7,
+                    vertical: 3,
+                  ),
+                  decoration: BoxDecoration(
+                    color: mastered
+                        ? scheme.primary.withValues(alpha: 0.18)
+                        : scheme.surfaceContainerHighest.withValues(alpha: 0.5),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        mastered
+                            ? Icons.check_circle_rounded
+                            : Icons.check_circle_outline_rounded,
+                        size: 13.5,
+                        color: mastered
+                            ? scheme.primary
+                            : scheme.onSurfaceVariant,
+                      ),
+                      const SizedBox(width: 3),
+                      Text(
+                        mastered ? '已掌握' : '打卡',
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w700,
+                          color: mastered
+                              ? scheme.primary
+                              : scheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(width: 4),
+              InkWell(
+                borderRadius: BorderRadius.circular(8),
+                onTap: controller.nextWordBatch,
+                child: Padding(
+                  padding: const EdgeInsets.all(4),
+                  child: Icon(
+                    Icons.refresh_rounded,
+                    size: 16,
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
+              InkWell(
+                borderRadius: BorderRadius.circular(8),
+                onTap: () => _showDailyCardSettingsSheet(context),
+                child: Padding(
+                  padding: const EdgeInsets.all(4),
+                  child: Icon(
+                    Icons.tune_rounded,
+                    size: 15.5,
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8,
+            runSpacing: 2,
+            children: [
+              Text(
+                word.word,
+                style: TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.w900,
+                  color: scheme.onSurface,
+                  letterSpacing: 0.2,
+                ),
+              ),
+              Text(
+                word.phonetic,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  color: scheme.primary,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            '${word.pos}  ${word.meaning}',
+            style: TextStyle(
+              fontSize: 13.5,
+              fontWeight: FontWeight.w600,
+              color: scheme.onSurface,
+            ),
+          ),
+          if (word.example.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text(
+              word.example,
+              style: TextStyle(
+                fontSize: 11.8,
+                fontStyle: FontStyle.italic,
+                color: scheme.onSurfaceVariant,
+                height: 1.35,
+              ),
+            ),
+          ],
+          const SizedBox(height: 7),
+          Row(
+            children: [
+              if (words.length > 1) ...[
+                InkWell(
+                  borderRadius: BorderRadius.circular(8),
+                  onTap: controller.prevWord,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 2,
+                    ),
+                    child: Text(
+                      '‹ 上一词',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: scheme.primary,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                InkWell(
+                  borderRadius: BorderRadius.circular(8),
+                  onTap: controller.nextWord,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 2,
+                    ),
+                    child: Text(
+                      '下一词 ›',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: scheme.primary,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+              const Spacer(),
+              InkWell(
+                borderRadius: BorderRadius.circular(8),
+                onTap: () {
+                  Clipboard.setData(
+                    ClipboardData(
+                      text:
+                          '${word.word} ${word.phonetic}\n${word.pos} ${word.meaning}\n${word.example}',
+                    ),
+                  );
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('已复制单词与例句'),
+                      duration: Duration(seconds: 1),
+                    ),
+                  );
+                },
+                child: Padding(
+                  padding: const EdgeInsets.all(4),
+                  child: Icon(
+                    Icons.copy_rounded,
+                    size: 14.5,
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 
@@ -384,6 +798,19 @@ class HomeScreen extends StatelessWidget {
                   ),
                 ),
               ),
+              const SizedBox(width: 2),
+              InkWell(
+                borderRadius: BorderRadius.circular(8),
+                onTap: () => _showDailyCardSettingsSheet(context),
+                child: Padding(
+                  padding: const EdgeInsets.all(4),
+                  child: Icon(
+                    Icons.tune_rounded,
+                    size: 15.5,
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
             ],
           ),
           const SizedBox(height: 7),
@@ -432,16 +859,21 @@ class HomeScreen extends StatelessWidget {
     required int curWeek,
     required int totalWeeks,
     required int daysToVacation,
+    required int daysBeforeStart,
     required double progress,
     required double cardAlpha,
   }) {
     final scheme = Theme.of(context).colorScheme;
-    final activeCountdowns = controller.sortedActiveCountdowns;
+    final activeCountdowns = controller.mergedActiveCountdowns;
+    final vacationText = daysBeforeStart > 0
+        ? '距离新学期开学还有 $daysBeforeStart 天'
+        : (daysToVacation > 0 ? '距离放假还有 $daysToVacation 天' : '本学期已圆满结束~');
+    final vacationShortTitle = daysBeforeStart > 0 ? '距离新学期开学' : '距离学期放假';
+    final vacationShortValue = daysBeforeStart > 0
+        ? '还有 $daysBeforeStart 天'
+        : (daysToVacation > 0 ? '还有 $daysToVacation 天' : '假期愉快');
 
     if (activeCountdowns.isEmpty) {
-      final label = daysToVacation > 0
-          ? '距离放假还有 $daysToVacation 天'
-          : '本学期已圆满结束~';
       return GlassCard(
         opacityOverride: cardAlpha,
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
@@ -464,7 +896,7 @@ class HomeScreen extends StatelessWidget {
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       Text(
-                        label,
+                        vacationText,
                         style: TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w700,
@@ -498,7 +930,7 @@ class HomeScreen extends StatelessWidget {
       );
     }
 
-    // 有自定义倒数日时，左右双胶囊并排简略展示「放假进度」与「最近/置顶倒数日」
+    // 有自定义倒数日或自动同步的考试时，左右双胶囊并排展示
     final topCd = activeCountdowns.first;
     final cdDays = topCd.daysRemaining(now);
     final extraCount = activeCountdowns.length - 1;
@@ -512,12 +944,17 @@ class HomeScreen extends StatelessWidget {
               opacityOverride: cardAlpha,
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
               borderRadius: 16,
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => SchoolCalendarScreen(controller: controller),
+                ),
+              ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Text(
-                    '距离学期放假',
+                    vacationShortTitle,
                     style: TextStyle(
                       fontSize: 11,
                       color: scheme.onSurfaceVariant,
@@ -525,7 +962,7 @@ class HomeScreen extends StatelessWidget {
                   ),
                   const SizedBox(height: 3),
                   Text(
-                    daysToVacation > 0 ? '还有 $daysToVacation 天' : '假期愉快',
+                    vacationShortValue,
                     style: TextStyle(
                       fontSize: 15,
                       fontWeight: FontWeight.w900,
@@ -565,6 +1002,27 @@ class HomeScreen extends StatelessWidget {
                 children: [
                   Row(
                     children: [
+                      if (topCd.isAutoExam) ...[
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 4.5,
+                            vertical: 1,
+                          ),
+                          margin: const EdgeInsets.only(right: 4),
+                          decoration: BoxDecoration(
+                            color: scheme.tertiary.withValues(alpha: 0.16),
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                          child: Text(
+                            '考试',
+                            style: TextStyle(
+                              fontSize: 9.5,
+                              fontWeight: FontWeight.w800,
+                              color: scheme.tertiary,
+                            ),
+                          ),
+                        ),
+                      ],
                       Expanded(
                         child: Text(
                           '距离 ${topCd.title}',
@@ -763,6 +1221,8 @@ class HomeScreen extends StatelessWidget {
     required Color seed,
     required Brightness brightness,
     required double cardAlpha,
+    bool isVacationMode = false,
+    int daysBeforeStart = 0,
   }) {
     final scheme = Theme.of(context).colorScheme;
     return Column(
@@ -772,7 +1232,7 @@ class HomeScreen extends StatelessWidget {
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             Text(
-              '今日课程（${todayCourses.length} 门）',
+              isVacationMode ? '假期模式' : '今日课程（${todayCourses.length} 门）',
               style: TextStyle(
                 fontSize: 16,
                 fontWeight: FontWeight.w700,
@@ -807,7 +1267,11 @@ class HomeScreen extends StatelessWidget {
                 ),
                 const SizedBox(height: 14),
                 Text(
-                  controller.hasSavedData ? '今天没有排课，自在放松一下吧~' : '还没有导入课表数据哦',
+                  isVacationMode
+                      ? '当前处于假期中，好好享受悠闲时光吧~'
+                      : (controller.hasSavedData
+                          ? '今天没有排课，自在放松一下吧~'
+                          : '还没有导入课表数据哦'),
                   style: TextStyle(
                     fontSize: 15,
                     fontWeight: FontWeight.w700,
@@ -816,16 +1280,34 @@ class HomeScreen extends StatelessWidget {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  controller.hasSavedData
-                      ? (tomorrowCount > 0
-                          ? '温馨提示：明天共有 $tomorrowCount 门课程'
-                          : '明天也没有固定排课，享受好时光！')
-                      : '点击右上角同步按钮登录福建理工大学 WebVPN 即可导入',
+                  isVacationMode
+                      ? (daysBeforeStart > 0
+                          ? '距离新学期开学还有 $daysBeforeStart 天，可先看看校历做好规划~'
+                          : '本学期教学周已全部结束，新学年校历更新后会自动同步哦~')
+                      : (controller.hasSavedData
+                          ? (tomorrowCount > 0
+                              ? '温馨提示：明天共有 $tomorrowCount 门课程'
+                              : '明天也没有固定排课，享受好时光！')
+                          : '点击右上角同步按钮登录福建理工大学 WebVPN 即可导入'),
+                  textAlign: TextAlign.center,
                   style: TextStyle(
                     fontSize: 12.5,
                     color: scheme.onSurfaceVariant,
                   ),
                 ),
+                if (isVacationMode) ...[
+                  const SizedBox(height: 12),
+                  OutlinedButton.icon(
+                    onPressed: () => Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) =>
+                            SchoolCalendarScreen(controller: controller),
+                      ),
+                    ),
+                    icon: const Icon(Icons.calendar_month_rounded, size: 16),
+                    label: const Text('查看学校校历'),
+                  ),
+                ],
               ],
             ),
           )

@@ -2,6 +2,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
 import '../data/quotes_data.dart';
+import '../data/vocab_data.dart';
 import '../models/models.dart';
 import '../services/fjut_sync_engine.dart';
 import '../services/notification_widget_service.dart';
@@ -24,6 +25,8 @@ class AppController extends ChangeNotifier {
   List<PartnerScheduleBundle> _partnerList;
   List<MemoItem> _memos;
   List<CountdownItem> _countdowns;
+  SchoolCalendarCache? _schoolCalendar;
+  Set<String> _masteredWords;
 
   String _username = '';
   String _password = '';
@@ -33,6 +36,8 @@ class AppController extends ChangeNotifier {
   String _syncMessage = '';
   int _selectedWeek = 1;
   int _quoteOffset = 0;
+  int _wordBatchOffset = 0;
+  int _currentWordIndex = 0;
   int? _viewingPartnerIndex;
 
   List<GradeItem> _pendingNewGradesPopup = const [];
@@ -50,7 +55,9 @@ class AppController extends ChangeNotifier {
         _grades = storage.loadGrades(),
         _partnerList = storage.loadPartnerList(),
         _memos = storage.loadMemos(),
-        _countdowns = storage.loadCountdowns() {
+        _countdowns = storage.loadCountdowns(),
+        _schoolCalendar = storage.loadSchoolCalendar(),
+        _masteredWords = storage.loadMasteredWords() {
     _selectedWeek = _profile.computeCurrentWeek(DateTime.now());
     syncEngine.onStatusUpdate = (msg) {
       _syncMessage = msg;
@@ -68,6 +75,65 @@ class AppController extends ChangeNotifier {
   List<PartnerScheduleBundle> get partnerList => _partnerList;
   List<MemoItem> get memos => _memos;
   List<CountdownItem> get countdowns => _countdowns;
+  SchoolCalendarCache? get schoolCalendar => _schoolCalendar;
+  Set<String> get masteredWords => _masteredWords;
+  int get currentWordIndex => _currentWordIndex;
+
+  List<VocabWord> get todayWords => VocabRepository.wordsForDate(
+        DateTime.now(),
+        _themeSettings.wordBook,
+        _themeSettings.dailyWordCount,
+        batchOffset: _wordBatchOffset,
+      );
+
+  VocabWord? get activeTodayWord {
+    final list = todayWords;
+    if (list.isEmpty) return null;
+    final idx = _currentWordIndex.clamp(0, list.length - 1);
+    return list[idx];
+  }
+
+  String _wordMasterKey(VocabWord word) =>
+      '${_themeSettings.wordBook.name}:${word.word.toLowerCase()}';
+
+  bool isWordMastered(VocabWord word) =>
+      _masteredWords.contains(_wordMasterKey(word));
+
+  /// 合并用户自定义倒数日 + 未结束的教务考试（当 autoExamCountdown 开启时）
+  List<CountdownItem> get mergedActiveCountdowns {
+    final now = DateTime.now();
+    final combined = <CountdownItem>[...sortedActiveCountdowns];
+    if (_themeSettings.autoExamCountdown) {
+      for (final exam in _exams) {
+        final sdt = exam.startDateTime;
+        if (sdt == null) continue;
+        final target = DateTime(sdt.year, sdt.month, sdt.day);
+        final item = CountdownItem(
+          id: 'auto_exam_${exam.courseName}_${exam.rawTime}',
+          title: exam.courseName,
+          targetDate: target,
+          isPinned: false,
+          isAutoExam: true,
+          subtitle: [
+            exam.rawTime,
+            exam.location,
+            if (exam.seatNumber.isNotEmpty) '座${exam.seatNumber}',
+          ].where((e) => e.isNotEmpty).join(' · '),
+        );
+        if (item.daysRemaining(now) >= 0) {
+          combined.add(item);
+        }
+      }
+      combined.sort((a, b) {
+        if (a.isPinned != b.isPinned) return a.isPinned ? -1 : 1;
+        final cmp = a.daysRemaining(now).compareTo(b.daysRemaining(now));
+        if (cmp != 0) return cmp;
+        if (a.isAutoExam != b.isAutoExam) return a.isAutoExam ? 1 : -1;
+        return a.title.compareTo(b.title);
+      });
+    }
+    return combined;
+  }
 
   List<MemoItem> get sortedPendingMemos {
     final list = _memos.where((m) => !m.isDone).toList()
@@ -120,6 +186,15 @@ class AppController extends ChangeNotifier {
   static String _gradeSignature(GradeItem g) =>
       '${g.xnm}_${g.xqm}_${g.courseCode}_${g.courseName}_${g.score}';
 
+  Future<void> _syncWidget() {
+    return notifyWidget.syncDesktopWidget(
+      prefs: storage.prefs,
+      quote: todayQuote,
+      settings: _themeSettings,
+      todayWord: activeTodayWord,
+    );
+  }
+
   Future<void> initAsync() async {
     await notifyWidget.init();
     final (u, p, rem) = await storage.loadCredentials();
@@ -132,10 +207,7 @@ class AppController extends ChangeNotifier {
       await storage.saveKnownGradeKeys(_grades.map(_gradeSignature).toSet());
     }
 
-    await notifyWidget.syncDesktopWidget(
-      prefs: storage.prefs,
-      quote: todayQuote,
-    );
+    await _syncWidget();
     notifyListeners();
 
     if (hasCredentials && hasSavedData && _themeSettings.notifyNewGrades) {
@@ -157,7 +229,57 @@ class AppController extends ChangeNotifier {
 
   void nextQuote() {
     _quoteOffset++;
-    notifyWidget.syncDesktopWidget(prefs: storage.prefs, quote: todayQuote);
+    _syncWidget();
+    notifyListeners();
+  }
+
+  void nextWord() {
+    final len = todayWords.length;
+    if (len <= 0) return;
+    _currentWordIndex = (_currentWordIndex + 1) % len;
+    _syncWidget();
+    notifyListeners();
+  }
+
+  void prevWord() {
+    final len = todayWords.length;
+    if (len <= 0) return;
+    _currentWordIndex = (_currentWordIndex - 1 + len) % len;
+    _syncWidget();
+    notifyListeners();
+  }
+
+  void nextWordBatch() {
+    _wordBatchOffset++;
+    _currentWordIndex = 0;
+    _syncWidget();
+    notifyListeners();
+  }
+
+  Future<void> toggleWordMastered(VocabWord word) async {
+    final key = _wordMasterKey(word);
+    final updated = Set<String>.from(_masteredWords);
+    if (updated.contains(key)) {
+      updated.remove(key);
+    } else {
+      updated.add(key);
+    }
+    _masteredWords = updated;
+    await storage.saveMasteredWords(_masteredWords);
+    notifyListeners();
+  }
+
+  Future<void> refreshSchoolCalendarOnly() async {
+    if (_username.isEmpty || _password.isEmpty) {
+      throw Exception('尚未保存登录凭据，请前往“我的”页面重新登录后再刷新校历');
+    }
+    final latest = await syncEngine.refreshSchoolCalendarOnly(
+      username: _username,
+      password: _password,
+      fallbackXnm: _profile.currentXnm,
+    );
+    _schoolCalendar = latest;
+    await storage.saveSchoolCalendar(latest);
     notifyListeners();
   }
 
@@ -240,6 +362,9 @@ class AppController extends ChangeNotifier {
     _periods = payload.periods;
     _exams = payload.exams;
     _grades = payload.grades;
+    if (payload.schoolCalendar != null) {
+      _schoolCalendar = payload.schoolCalendar;
+    }
     _selectedWeek = _profile.computeCurrentWeek(DateTime.now());
 
     await Future.wait([
@@ -249,12 +374,10 @@ class AppController extends ChangeNotifier {
       storage.savePeriods(_periods),
       storage.saveExams(_exams),
       storage.saveGrades(_grades),
+      if (_schoolCalendar != null) storage.saveSchoolCalendar(_schoolCalendar!),
     ]);
 
-    await notifyWidget.syncDesktopWidget(
-      prefs: storage.prefs,
-      quote: todayQuote,
-    );
+    await _syncWidget();
     await notifyWidget.rescheduleAcademicReminders(
       settings: _themeSettings,
       profile: _profile,
@@ -307,10 +430,7 @@ class AppController extends ChangeNotifier {
       await storage.saveProfile(_profile);
       await storage.saveCourses(_courses);
       await storage.savePracticeCourses(_practiceCourses);
-      await notifyWidget.syncDesktopWidget(
-        prefs: storage.prefs,
-        quote: todayQuote,
-      );
+      await _syncWidget();
     } finally {
       _isSyncing = false;
       _syncMessage = '';
@@ -321,20 +441,14 @@ class AppController extends ChangeNotifier {
   Future<void> addCustomCourse(CourseItem course) async {
     _courses = [..._courses, course];
     await storage.saveCourses(_courses);
-    await notifyWidget.syncDesktopWidget(
-      prefs: storage.prefs,
-      quote: todayQuote,
-    );
+    await _syncWidget();
     notifyListeners();
   }
 
   Future<void> removeCourse(String id) async {
     _courses = _courses.where((c) => c.id != id).toList();
     await storage.saveCourses(_courses);
-    await notifyWidget.syncDesktopWidget(
-      prefs: storage.prefs,
-      quote: todayQuote,
-    );
+    await _syncWidget();
     notifyListeners();
   }
 
@@ -381,10 +495,7 @@ class AppController extends ChangeNotifier {
     );
     _selectedWeek = _profile.computeCurrentWeek(DateTime.now());
     await storage.saveProfile(_profile);
-    await notifyWidget.syncDesktopWidget(
-      prefs: storage.prefs,
-      quote: todayQuote,
-    );
+    await _syncWidget();
     notifyListeners();
   }
 
@@ -400,12 +511,26 @@ class AppController extends ChangeNotifier {
           _themeSettings.mutedRemindCourseIds,
         );
     final iconChanged = next.launcherIconKey != _themeSettings.launcherIconKey;
+    final dailyCardChanged =
+        next.dailyCardMode != _themeSettings.dailyCardMode ||
+        next.wordBook != _themeSettings.wordBook ||
+        next.dailyWordCount != _themeSettings.dailyWordCount;
+    final wordBookChanged = next.wordBook != _themeSettings.wordBook;
 
     _themeSettings = next;
+    if (wordBookChanged) {
+      _wordBatchOffset = 0;
+      _currentWordIndex = 0;
+    } else if (dailyCardChanged) {
+      _currentWordIndex = 0;
+    }
     await storage.saveThemeSettings(next);
 
     if (iconChanged) {
       await notifyWidget.switchLauncherIcon(next.launcherIconKey);
+    }
+    if (dailyCardChanged) {
+      await _syncWidget();
     }
     if (reminderChanged) {
       await notifyWidget.rescheduleAcademicReminders(

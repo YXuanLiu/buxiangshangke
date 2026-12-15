@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:timezone/data/latest_all.dart' as tz_data;
 import 'package:timezone/timezone.dart' as tz;
 import '../data/quotes_data.dart';
+import '../data/vocab_data.dart';
 import '../models/models.dart';
 import '../theme/app_theme.dart';
 import '../utils/room_shortener.dart';
@@ -47,20 +48,37 @@ class NotificationAndWidgetService {
     return granted ?? true;
   }
 
-  /// 将当日名句写入 SharedPreferences 并通知全部安卓桌面小组件重绘
+  /// 将当日名句或单词写入 SharedPreferences 并通知全部安卓桌面小组件重绘
   Future<void> syncDesktopWidget({
     required SharedPreferences prefs,
     required DailyQuote quote,
+    ThemeSettings? settings,
+    VocabWord? todayWord,
   }) async {
     final now = DateTime.now();
     final dateStr =
         '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
-    final subLine = quote.secondaryText.isNotEmpty
-        ? '${quote.secondaryText} —— ${quote.source}'
-        : '—— ${quote.source}';
+    final mode = settings?.dailyCardMode ?? DailyCardMode.quote;
+    await prefs.setString('fjut_widget_daily_mode', mode.name);
     await prefs.setString('fjut_widget_quote_date', dateStr);
-    await prefs.setString('fjut_widget_quote_en', quote.primaryText);
-    await prefs.setString('fjut_widget_quote_zh', subLine);
+
+    if (mode == DailyCardMode.word && todayWord != null) {
+      final bookCode = settings?.wordBook.shortCode ?? 'CET-4';
+      await prefs.setString(
+        'fjut_widget_quote_en',
+        '[$bookCode] ${todayWord.word} ${todayWord.phonetic}'.trim(),
+      );
+      await prefs.setString(
+        'fjut_widget_quote_zh',
+        '${todayWord.pos} ${todayWord.meaning}'.trim(),
+      );
+    } else {
+      final subLine = quote.secondaryText.isNotEmpty
+          ? '${quote.secondaryText} —— ${quote.source}'
+          : '—— ${quote.source}';
+      await prefs.setString('fjut_widget_quote_en', quote.primaryText);
+      await prefs.setString('fjut_widget_quote_zh', subLine);
+    }
     await refreshWidgetsOnly();
   }
 

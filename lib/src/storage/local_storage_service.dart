@@ -19,6 +19,8 @@ class LocalStorageService {
   static const _kKnownGradeKeys = 'fjut_known_grade_keys_v1';
   static const _kMemos = 'fjut_memos_v1';
   static const _kCountdowns = 'fjut_countdowns_v1';
+  static const _kSchoolCalendar = 'fjut_school_calendar_v1';
+  static const _kMasteredWords = 'fjut_mastered_words_v1';
 
   static const _secUsername = 'fjut_sec_username';
   static const _secPassword = 'fjut_sec_password';
@@ -267,6 +269,31 @@ class LocalStorageService {
       _kCountdowns,
       jsonEncode(items.map((e) => e.toJson()).toList()),
     );
+  }
+
+  SchoolCalendarCache? loadSchoolCalendar() {
+    final raw = prefs.getString(_kSchoolCalendar);
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      return SchoolCalendarCache.fromJson(
+        jsonDecode(raw) as Map<String, dynamic>,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> saveSchoolCalendar(SchoolCalendarCache cache) async {
+    await prefs.setString(_kSchoolCalendar, jsonEncode(cache.toJson()));
+  }
+
+  Set<String> loadMasteredWords() {
+    final list = prefs.getStringList(_kMasteredWords);
+    return list?.toSet() ?? const {};
+  }
+
+  Future<void> saveMasteredWords(Set<String> words) async {
+    await prefs.setStringList(_kMasteredWords, words.toList());
   }
 
   Future<void> clearAllAcademicCache() async {

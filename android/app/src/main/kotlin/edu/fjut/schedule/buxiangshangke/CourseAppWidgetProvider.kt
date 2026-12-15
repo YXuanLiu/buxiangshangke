@@ -254,21 +254,32 @@ class CourseAppWidgetProvider : AppWidgetProvider() {
                 }
             }
 
-            // 每日英语名句：优先读取 App 缓存的当日在线名言，否则按日期从内置精选库轮换
-            var quoteEn: String? = null
-            var quoteZh: String? = null
-            val savedQuoteDate = prefs.getString("flutter.fjut_widget_quote_date", null)
-            if (savedQuoteDate == today.toString()) {
-                quoteEn = prefs.getString("flutter.fjut_widget_quote_en", null)
-                quoteZh = prefs.getString("flutter.fjut_widget_quote_zh", null)
+            // 底部每日名句 / 每日单词栏：联动 App 内 dailyCardMode 设置（quote / word / off）
+            val dailyMode = prefs.getString("flutter.fjut_widget_daily_mode", "quote") ?: "quote"
+            if (dailyMode == "off") {
+                views.setViewVisibility(R.id.widget_quote_container, View.GONE)
+            } else {
+                views.setViewVisibility(R.id.widget_quote_container, View.VISIBLE)
+                var quoteEn: String? = null
+                var quoteZh: String? = null
+                val savedQuoteDate = prefs.getString("flutter.fjut_widget_quote_date", null)
+                if (savedQuoteDate == today.toString()) {
+                    quoteEn = prefs.getString("flutter.fjut_widget_quote_en", null)
+                    quoteZh = prefs.getString("flutter.fjut_widget_quote_zh", null)
+                }
+                if (dailyMode == "word" && !quoteEn.isNullOrBlank() && !quoteZh.isNullOrBlank()) {
+                    views.setTextViewText(R.id.widget_quote_en, quoteEn)
+                    views.setTextViewText(R.id.widget_quote_zh, quoteZh)
+                } else {
+                    if (quoteEn.isNullOrBlank() || quoteZh.isNullOrBlank()) {
+                        val qIdx = ((today.dayOfYear + today.year * 7) % QUOTES.size + QUOTES.size) % QUOTES.size
+                        quoteEn = QUOTES[qIdx].first
+                        quoteZh = QUOTES[qIdx].second
+                    }
+                    views.setTextViewText(R.id.widget_quote_en, "“$quoteEn”")
+                    views.setTextViewText(R.id.widget_quote_zh, quoteZh)
+                }
             }
-            if (quoteEn.isNullOrBlank() || quoteZh.isNullOrBlank()) {
-                val qIdx = ((today.dayOfYear + today.year * 7) % QUOTES.size + QUOTES.size) % QUOTES.size
-                quoteEn = QUOTES[qIdx].first
-                quoteZh = QUOTES[qIdx].second
-            }
-            views.setTextViewText(R.id.widget_quote_en, "“$quoteEn”")
-            views.setTextViewText(R.id.widget_quote_zh, quoteZh)
 
             appWidgetManager.updateAppWidget(appWidgetId, views)
         }

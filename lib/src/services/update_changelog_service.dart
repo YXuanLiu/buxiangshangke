@@ -23,8 +23,8 @@ class VersionHistoryEntry {
 }
 
 class AppVersionService {
-  static const String currentVersion = '1.2.0';
-  static const int currentBuildNumber = 4;
+  static const String currentVersion = '1.3.0';
+  static const int currentBuildNumber = 5;
 
   static const String githubRepo = 'YXuanLiu/buxiangshangke';
   static const String landingPageUrl =
@@ -36,7 +36,17 @@ class AppVersionService {
   /// 完整历史版本更新记录（可上下滑动完整查看所有历史公告与更新时间）
   static const List<VersionHistoryEntry> fullHistory = [
     VersionHistoryEntry(
-      version: 'v1.2.0（当前版本）',
+      version: 'v1.3.0（当前版本）',
+      releaseTime: '2026-12-15 20:35',
+      changes: [
+        '【学校校历（每年自动更新）】新增离线逐周交互月历（高亮本周与今日）及教务最新官方校历原件直达入口，每年随教务首页通知自动更新。',
+        '【主页每日卡片三态升级】每日一句支持自由开关，并可切换为「每日单词」模式（内置英语四级 CET-4、六级 CET-6、雅思核心共 360 词，可选每天 1/3/5/10 词与已掌握打卡），同步联动安卓桌面课表微件。',
+        '【考试自动同步倒数日】开启后未结束的教务考试会自动合并展示在主页与倒数日列表，考场座位一目了然。',
+        '【毕业学分进度 & 教学执行计划】成绩页全部学期视图新增按课程性质分类的毕业学分进度条（目标学分可自定义）；百宝箱新增「培养计划」入口预览下学期课程，并上线寒暑假温馨假期模式。',
+      ],
+    ),
+    VersionHistoryEntry(
+      version: 'v1.2.0',
       releaseTime: '2026-11-30 12:20',
       changes: [
         '【丝滑开屏动效】内置机能终端唤醒、镂空穿透变焦、极速错层瀑布、福理娘眨眼收纳与无动画共 5 套方案，无缝衔接主界面。',
@@ -440,7 +450,7 @@ class _InAppUpdateModalState extends State<_InAppUpdateModal> {
     IOSink? sink;
     try {
       final req = http.Request('GET', Uri.parse(url));
-      req.headers['User-Agent'] = 'Buxiangshangke-Updater/1.2.0';
+      req.headers['User-Agent'] = 'Buxiangshangke-Updater/1.3.0';
       final resp = await client
           .send(req)
           .timeout(const Duration(seconds: 10));

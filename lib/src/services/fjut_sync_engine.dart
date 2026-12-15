@@ -11,6 +11,7 @@ class SyncPayload {
   final List<PeriodTime> periods;
   final List<ExamItem> exams;
   final List<GradeItem> grades;
+  final SchoolCalendarCache? schoolCalendar;
 
   const SyncPayload({
     required this.profile,
@@ -19,6 +20,7 @@ class SyncPayload {
     required this.periods,
     required this.exams,
     required this.grades,
+    this.schoolCalendar,
   });
 }
 
@@ -33,12 +35,15 @@ class ManualVerificationRequiredException implements Exception {
 /// 挂载一个 1x1 隐藏 WebView 实例，自动完成双层登录并在同源会话下请求全部 JSON 接口，
 /// 同时与“选课系统 WebView”天然共享全部登录态 Cookie。
 class FjutSyncEngine {
+  static const String jwWebOrigin = 'https://jwxt-443.webvpn.fjut.edu.cn';
   static const String jwSsoEntryUrl =
       'https://jwxt-443.webvpn.fjut.edu.cn/sso/jziotlogin';
   static const String jwHomeUrl =
       'https://jwxt-443.webvpn.fjut.edu.cn/jwglxt/xtgl/index_initMenu.html?jsdm=xs';
   static const String courseSelectUrl =
       'https://jwxt-443.webvpn.fjut.edu.cn/jwglxt/xsxk/zzxkyzb_cxZzxkYzbIndex.html?gnmkdm=N253512&layout=default';
+  static const String academicPlanUrl =
+      'https://jwxt-443.webvpn.fjut.edu.cn/jwglxt/jxzxjhgl/jxzxjhck_cxJxzxjhckIndex.html?gnmkdm=N153540&layout=default';
 
   late final WebViewController webController;
   final Map<String, Completer<Map<String, dynamic>>> _pendingRequests = {};
@@ -352,6 +357,8 @@ class FjutSyncEngine {
 
     // 提取学期起止日期，例如 "2026-09-07至2027-01-17"
     DateTime semesterStart = DateTime(2026, 9, 7);
+    DateTime? semesterEnd;
+    String semesterRangeText = '';
     int totalWeeks = 19;
     final rangeMatch = RegExp(
       r'(\d{4}-\d{2}-\d{2})\s*至\s*(\d{4}-\d{2}-\d{2})',
@@ -359,6 +366,8 @@ class FjutSyncEngine {
     if (rangeMatch != null) {
       final startDt = DateTime.tryParse(rangeMatch.group(1)!);
       final endDt = DateTime.tryParse(rangeMatch.group(2)!);
+      semesterRangeText = '${rangeMatch.group(1)} 至 ${rangeMatch.group(2)}';
+      semesterEnd = endDt;
       if (startDt != null) {
         // 对齐到周一
         semesterStart = startDt.subtract(Duration(days: startDt.weekday - 1));
@@ -379,9 +388,35 @@ class FjutSyncEngine {
       ).subtract(Duration(days: now.weekday - 1));
       semesterStart = thisMonday.subtract(Duration(days: (dqzc - 1) * 7));
     }
+    semesterEnd ??= semesterStart.add(Duration(days: totalWeeks * 7 - 1));
 
     final targetXnm = overrideXnm ?? detectedXnm;
     final targetXqm = overrideXqm ?? detectedXqm;
+
+    // 尝试解析教务首页置顶校历通知（失败不阻塞主同步流程）
+    SchoolCalendarCache? schoolCalendar;
+    try {
+      final areaTwoResp = await _postRaw(
+        '/jwglxt/xtgl/index_cxAreaTwo.html?localeKey=zh_CN&gnmkdm=index',
+        '',
+      );
+      final areaTwoHtml = (areaTwoResp['body'] ?? '').toString();
+      schoolCalendar = _parseSchoolCalendar(
+        areaTwoHtml: areaTwoHtml,
+        semesterRangeText: semesterRangeText,
+        semesterEndDate: semesterEnd,
+        fallbackXnm: targetXnm,
+      );
+    } catch (_) {
+      schoolCalendar = SchoolCalendarCache(
+        title: _fallbackCalendarTitle(targetXnm),
+        noticeUrl: '',
+        publishDate: '',
+        semesterRangeText: semesterRangeText,
+        semesterEndDate: semesterEnd,
+        syncedAt: DateTime.now(),
+      );
+    }
 
     // 1. 拉取个人课表与实践课
     onStatusUpdate?.call('正在获取个人课程表...');
@@ -412,6 +447,7 @@ class FjutSyncEngine {
         semesterStart: semesterStart,
         totalWeeks: totalWeeks,
         fallbackUsername: username,
+        schoolCalendar: schoolCalendar,
       );
     }
 
@@ -422,6 +458,7 @@ class FjutSyncEngine {
       semesterStart: semesterStart,
       totalWeeks: totalWeeks,
       fallbackUsername: username,
+      schoolCalendar: schoolCalendar,
     );
   }
 
@@ -432,6 +469,7 @@ class FjutSyncEngine {
     required DateTime semesterStart,
     required int totalWeeks,
     required String fallbackUsername,
+    SchoolCalendarCache? schoolCalendar,
   }) async {
     final xsxx = kbMap['xsxx'] is Map<String, dynamic>
         ? kbMap['xsxx'] as Map<String, dynamic>
@@ -531,6 +569,133 @@ class FjutSyncEngine {
       periods: periods,
       exams: examItems,
       grades: gradeItems,
+      schoolCalendar: schoolCalendar,
+    );
+  }
+
+  /// 单独刷新最新校历通知与本学期起止时间（每年自动跟随学校教务首页更新）
+  Future<SchoolCalendarCache> refreshSchoolCalendarOnly({
+    required String username,
+    required String password,
+    String? fallbackXnm,
+  }) async {
+    await ensureLoggedIn(username: username, password: password);
+    final areaSixResp = await _postRaw(
+      '/jwglxt/xtgl/index_cxAreaSix.html?localeKey=zh_CN&gnmkdm=index',
+      '',
+    );
+    final areaTwoResp = await _postRaw(
+      '/jwglxt/xtgl/index_cxAreaTwo.html?localeKey=zh_CN&gnmkdm=index',
+      '',
+    );
+    final areaSixHtml = (areaSixResp['body'] ?? '').toString();
+    final areaTwoHtml = (areaTwoResp['body'] ?? '').toString();
+
+    String semesterRangeText = '';
+    DateTime? semesterEnd;
+    final rangeMatch = RegExp(
+      r'(\d{4}-\d{2}-\d{2})\s*至\s*(\d{4}-\d{2}-\d{2})',
+    ).firstMatch(areaSixHtml);
+    if (rangeMatch != null) {
+      semesterRangeText = '${rangeMatch.group(1)} 至 ${rangeMatch.group(2)}';
+      semesterEnd = DateTime.tryParse(rangeMatch.group(2)!);
+    }
+    return _parseSchoolCalendar(
+      areaTwoHtml: areaTwoHtml,
+      semesterRangeText: semesterRangeText,
+      semesterEndDate: semesterEnd,
+      fallbackXnm: fallbackXnm ?? _guessCurrentXnm(DateTime.now()),
+    );
+  }
+
+  static String _fallbackCalendarTitle(String xnm) {
+    final yr = int.tryParse(xnm);
+    if (yr != null) return '福建理工大学 $yr～${yr + 1} 学年校历';
+    return '福建理工大学学年校历';
+  }
+
+  static SchoolCalendarCache _parseSchoolCalendar({
+    required String areaTwoHtml,
+    required String semesterRangeText,
+    required DateTime? semesterEndDate,
+    required String fallbackXnm,
+  }) {
+    String title = _fallbackCalendarTitle(fallbackXnm);
+    String noticeUrl = '';
+    String publishDate = '';
+
+    // 优先按 <li> / <tr> / <a> 切分，找到包含“校历”的通知项
+    final blockReg = RegExp(
+      r'<(?:li|tr|a)\b[^>]*>[\s\S]*?</(?:li|tr|a)>',
+      caseSensitive: false,
+    );
+    String? matchedBlock;
+    for (final m in blockReg.allMatches(areaTwoHtml)) {
+      final raw = m.group(0) ?? '';
+      if (raw.contains('校历')) {
+        matchedBlock = raw;
+        break;
+      }
+    }
+
+    if (matchedBlock != null) {
+      // 1. 提取链接（兼容 href / data-href / onclick 传参 xwbh）
+      final directPath = RegExp(
+        r'''((?:https?://[^"'\s<>)]+)?(?:/jwglxt/xtgl/)?xwck_ckXw\.html\?[^"'\s<>)]+)''',
+        caseSensitive: false,
+      ).firstMatch(matchedBlock);
+      if (directPath != null) {
+        var rawUrl = directPath.group(1)!.replaceAll('&amp;', '&');
+        if (rawUrl.startsWith('http')) {
+          noticeUrl = rawUrl;
+        } else if (rawUrl.startsWith('/')) {
+          noticeUrl = '$jwWebOrigin$rawUrl';
+        } else {
+          noticeUrl = '$jwWebOrigin/jwglxt/xtgl/$rawUrl';
+        }
+      } else {
+        final xwbhMatch = RegExp(
+          r'''(?:xwbh\s*[=:]\s*['"]?|ckXw\s*\(\s*['"])([A-Za-z0-9_-]{4,})''',
+          caseSensitive: false,
+        ).firstMatch(matchedBlock);
+        if (xwbhMatch != null) {
+          noticeUrl =
+              '$jwWebOrigin/jwglxt/xtgl/xwck_ckXw.html?xwbh=${xwbhMatch.group(1)}';
+        }
+      }
+
+      // 2. 提取发布日期
+      final dateMatch = RegExp(r'(\d{4}-\d{2}-\d{2})').firstMatch(matchedBlock);
+      if (dateMatch != null) {
+        publishDate = dateMatch.group(1)!;
+      }
+
+      // 3. 清理 HTML 标签提取可读标题
+      var clean = matchedBlock
+          .replaceAll(RegExp(r'<[^>]+>'), ' ')
+          .replaceAll('&nbsp;', ' ')
+          .replaceAll('&amp;', '&')
+          .replaceAll(RegExp(r'\s+'), ' ')
+          .trim();
+      if (publishDate.isNotEmpty) {
+        clean = clean.replaceAll(publishDate, '').trim();
+      }
+      clean = clean
+          .replaceAll(RegExp(r'【置顶】|【通知】|\[置顶\]|\[通知\]'), '')
+          .replaceAll(RegExp(r'\s+'), ' ')
+          .trim();
+      if (clean.contains('校历') && clean.length >= 4) {
+        title = clean;
+      }
+    }
+
+    return SchoolCalendarCache(
+      title: title,
+      noticeUrl: noticeUrl,
+      publishDate: publishDate,
+      semesterRangeText: semesterRangeText,
+      semesterEndDate: semesterEndDate,
+      syncedAt: DateTime.now(),
     );
   }
 

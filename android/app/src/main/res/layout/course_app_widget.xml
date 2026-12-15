@@ -222,8 +222,9 @@
         </LinearLayout>
     </LinearLayout>
 
-    <!-- 底部：每日英语名句栏 -->
+    <!-- 底部：每日名句 / 每日单词栏（关闭模式自动隐藏） -->
     <LinearLayout
+        android:id="@+id/widget_quote_container"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="5dp"

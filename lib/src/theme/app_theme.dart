@@ -281,6 +281,26 @@ class AppThemes {
   }
 }
 
+enum DailyCardMode {
+  quote('每日一句', '英文/诗词/名著/影视等比例名言'),
+  word('每日单词', '四级/六级/雅思核心高频词打卡'),
+  off('关闭卡片', '主页隐藏每日卡片，界面更清爽');
+
+  final String label;
+  final String subtitle;
+  const DailyCardMode(this.label, this.subtitle);
+}
+
+enum WordBookType {
+  cet4('英语四级', 'CET-4'),
+  cet6('英语六级', 'CET-6'),
+  ielts('雅思核心', 'IELTS');
+
+  final String label;
+  final String shortCode;
+  const WordBookType(this.label, this.shortCode);
+}
+
 enum SplashAnimStyle {
   fuiHud('机能终端唤醒', '深空星尘 + 乱码解码 + 线框锁定扫描揭幕 (约1.3s)'),
   twitterZoom('镂空穿透变焦', 'Twitter 经典回拉蓄力 + 透明取景窗穿透放大 (约0.9s)'),
@@ -322,6 +342,13 @@ class ThemeSettings {
   final String? customAvatarPath;
   final SplashAnimStyle splashStyle;
 
+  // 主页每日卡片模式（名言/单词/关闭）、词库、词数与学业/考试增强选项
+  final DailyCardMode dailyCardMode;
+  final WordBookType wordBook;
+  final int dailyWordCount;
+  final double graduationTargetCredits;
+  final bool autoExamCountdown;
+
   const ThemeSettings({
     this.presetKey = 'teal',
     this.customSeedValue,
@@ -344,6 +371,11 @@ class ThemeSettings {
     this.launcherIconKey = 'icon_default',
     this.customAvatarPath,
     this.splashStyle = SplashAnimStyle.fuiHud,
+    this.dailyCardMode = DailyCardMode.quote,
+    this.wordBook = WordBookType.cet4,
+    this.dailyWordCount = 3,
+    this.graduationTargetCredits = 183.0,
+    this.autoExamCountdown = true,
   });
 
   Color get effectiveSeedColor => customSeedValue != null
@@ -375,6 +407,11 @@ class ThemeSettings {
     String? customAvatarPath,
     bool clearCustomAvatar = false,
     SplashAnimStyle? splashStyle,
+    DailyCardMode? dailyCardMode,
+    WordBookType? wordBook,
+    int? dailyWordCount,
+    double? graduationTargetCredits,
+    bool? autoExamCountdown,
   }) {
     return ThemeSettings(
       presetKey: presetKey ?? this.presetKey,
@@ -402,6 +439,12 @@ class ThemeSettings {
       customAvatarPath:
           clearCustomAvatar ? null : (customAvatarPath ?? this.customAvatarPath),
       splashStyle: splashStyle ?? this.splashStyle,
+      dailyCardMode: dailyCardMode ?? this.dailyCardMode,
+      wordBook: wordBook ?? this.wordBook,
+      dailyWordCount: dailyWordCount ?? this.dailyWordCount,
+      graduationTargetCredits:
+          graduationTargetCredits ?? this.graduationTargetCredits,
+      autoExamCountdown: autoExamCountdown ?? this.autoExamCountdown,
     );
   }
 
@@ -427,12 +470,19 @@ class ThemeSettings {
         'launcherIconKey': launcherIconKey,
         'customAvatarPath': customAvatarPath,
         'splashStyle': splashStyle.name,
+        'dailyCardMode': dailyCardMode.name,
+        'wordBook': wordBook.name,
+        'dailyWordCount': dailyWordCount,
+        'graduationTargetCredits': graduationTargetCredits,
+        'autoExamCountdown': autoExamCountdown,
       };
 
   factory ThemeSettings.fromJson(Map<String, dynamic> json) {
     final modeStr = (json['themeMode'] ?? 'system').toString();
     final bgStr = (json['bgType'] ?? 'wave').toString();
     final splashStr = (json['splashStyle'] ?? 'fuiHud').toString();
+    final dailyStr = (json['dailyCardMode'] ?? 'quote').toString();
+    final bookStr = (json['wordBook'] ?? 'cet4').toString();
     final rawMuted = json['mutedRemindCourseIds'];
     return ThemeSettings(
       presetKey: (json['presetKey'] ?? 'teal').toString(),
@@ -470,6 +520,20 @@ class ThemeSettings {
         (s) => s.name == splashStr,
         orElse: () => SplashAnimStyle.fuiHud,
       ),
+      dailyCardMode: DailyCardMode.values.firstWhere(
+        (d) => d.name == dailyStr,
+        orElse: () => DailyCardMode.quote,
+      ),
+      wordBook: WordBookType.values.firstWhere(
+        (w) => w.name == bookStr,
+        orElse: () => WordBookType.cet4,
+      ),
+      dailyWordCount:
+          ((json['dailyWordCount'] as num?)?.toInt() ?? 3).clamp(1, 20),
+      graduationTargetCredits:
+          ((json['graduationTargetCredits'] as num?)?.toDouble() ?? 183.0)
+              .clamp(60.0, 300.0),
+      autoExamCountdown: json['autoExamCountdown'] != false,
     );
   }
 }

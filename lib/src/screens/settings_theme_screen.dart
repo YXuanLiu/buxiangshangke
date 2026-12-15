@@ -10,6 +10,7 @@ import '../widgets/feedback_dialog.dart';
 import '../widgets/glass_modal.dart';
 import '../widgets/image_crop_page.dart';
 import '../widgets/splash_overlay.dart';
+import 'academic_plan_screen.dart';
 import 'class_reminder_screen.dart';
 import 'course_selection_screen.dart';
 import 'empty_classroom_screen.dart';
@@ -17,6 +18,7 @@ import 'evaluation_helper_screen.dart';
 import 'login_screen.dart';
 import 'memo_countdown_screen.dart';
 import 'partner_schedule_screen.dart';
+import 'school_calendar_screen.dart';
 
 /// 清爽模块化去臃肿版「我的」页面 (v1.2.0)
 /// 采用「一屏紧凑总览 + 毛玻璃二级半屏定制面板」架构，消除所有图标空白与纵向冗余
@@ -189,6 +191,127 @@ class SettingsThemeScreen extends StatelessWidget {
     if (picked != null) {
       await controller.updateSemesterStartDate(picked);
     }
+  }
+
+  /// 二级毛玻璃抽屉 0：主页每日卡片（每日一句 / 每日单词 / 关闭）与词库词数定制
+  void _openDailyCardSheet(BuildContext context) {
+    showGlassBottomSheet<void>(
+      context: context,
+      builder: (ctx) => ListenableBuilder(
+        listenable: controller,
+        builder: (ctx, _) {
+          final scheme = Theme.of(ctx).colorScheme;
+          final settings = controller.themeSettings;
+          return SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(18, 6, 18, 24),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text(
+                      '主页每日卡片设置',
+                      style: TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () => Navigator.of(ctx).pop(),
+                      icon: const Icon(Icons.close_rounded),
+                    ),
+                  ],
+                ),
+                Text(
+                  '自由切换每日一句、每日单词或关闭卡片，并同步联动桌面课表小组件底部栏',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(height: 14),
+                SegmentedButton<DailyCardMode>(
+                  showSelectedIcon: false,
+                  segments: DailyCardMode.values
+                      .map(
+                        (m) => ButtonSegment(
+                          value: m,
+                          label: Text(
+                            m.label,
+                            style: const TextStyle(fontSize: 12.5),
+                          ),
+                        ),
+                      )
+                      .toList(),
+                  selected: {settings.dailyCardMode},
+                  onSelectionChanged: (s) {
+                    controller.updateThemeSettings(
+                      settings.copyWith(dailyCardMode: s.first),
+                    );
+                  },
+                ),
+                if (settings.dailyCardMode == DailyCardMode.word) ...[
+                  const SizedBox(height: 16),
+                  Text(
+                    '选择词库（内置纯离线 360 核心高频词）',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                      color: scheme.onSurface,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: WordBookType.values.map((book) {
+                      return ChoiceChip(
+                        selected: settings.wordBook == book,
+                        showCheckmark: false,
+                        label: Text('${book.label} (${book.shortCode})'),
+                        onSelected: (_) {
+                          controller.updateThemeSettings(
+                            settings.copyWith(wordBook: book),
+                          );
+                        },
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 14),
+                  Text(
+                    '每日推送词数',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                      color: scheme.onSurface,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    children: const [1, 3, 5, 10].map((cnt) {
+                      return ChoiceChip(
+                        selected: settings.dailyWordCount == cnt,
+                        showCheckmark: false,
+                        label: Text('每天 $cnt 词'),
+                        onSelected: (_) {
+                          controller.updateThemeSettings(
+                            settings.copyWith(dailyWordCount: cnt),
+                          );
+                        },
+                      );
+                    }).toList(),
+                  ),
+                ],
+              ],
+            ),
+          );
+        },
+      ),
+    );
   }
 
   /// 二级毛玻璃抽屉 1：紧凑无留白 6 款桌面图标 + 5 款开屏动效切换与实时预览
@@ -1025,20 +1148,20 @@ class SettingsThemeScreen extends StatelessWidget {
 
         const SizedBox(height: 14),
 
-        // 2. 效率与校园百宝箱（紧凑 3x2 六宫格，零留白）
+        // 2. 效率与校园百宝箱（紧凑 4x2 八宫格，零留白）
         GridView.count(
           padding: EdgeInsets.zero,
-          crossAxisCount: 3,
+          crossAxisCount: 4,
           shrinkWrap: true,
           physics: const NeverScrollableScrollPhysics(),
-          mainAxisSpacing: 9,
-          crossAxisSpacing: 9,
-          childAspectRatio: 1.38,
+          mainAxisSpacing: 8,
+          crossAxisSpacing: 8,
+          childAspectRatio: 0.96,
           children: [
             _CompactHubTile(
               icon: Icons.checklist_rounded,
               title: '待办备忘',
-              subtitle: '含桌面微件',
+              subtitle: '桌面微件',
               badge: pendingMemoCount > 0 ? '$pendingMemoCount项' : null,
               cardOpacity: cardAlpha,
               onTap: () => Navigator.of(context).push(
@@ -1051,8 +1174,10 @@ class SettingsThemeScreen extends StatelessWidget {
             _CompactHubTile(
               icon: Icons.hourglass_bottom_rounded,
               title: '重要日程',
-              subtitle: '距XXX多少天',
-              badge: topCdBadge,
+              subtitle: '倒数提醒',
+              badge: controller.mergedActiveCountdowns.isNotEmpty
+                  ? '${controller.mergedActiveCountdowns.first.daysRemaining(DateTime.now())}天'
+                  : topCdBadge,
               cardOpacity: cardAlpha,
               onTap: () => Navigator.of(context).push(
                 MaterialPageRoute(
@@ -1062,9 +1187,31 @@ class SettingsThemeScreen extends StatelessWidget {
               ),
             ),
             _CompactHubTile(
+              icon: Icons.calendar_month_rounded,
+              title: '学校校历',
+              subtitle: '逐周月历',
+              cardOpacity: cardAlpha,
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => SchoolCalendarScreen(controller: controller),
+                ),
+              ),
+            ),
+            _CompactHubTile(
+              icon: Icons.account_tree_outlined,
+              title: '培养计划',
+              subtitle: '下学期课',
+              cardOpacity: cardAlpha,
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => AcademicPlanScreen(controller: controller),
+                ),
+              ),
+            ),
+            _CompactHubTile(
               icon: Icons.groups_2_outlined,
               title: '多人空课',
-              subtitle: '最多8人对比',
+              subtitle: '8人对比',
               cardOpacity: cardAlpha,
               onTap: () => Navigator.of(context).push(
                 MaterialPageRoute(
@@ -1075,7 +1222,7 @@ class SettingsThemeScreen extends StatelessWidget {
             _CompactHubTile(
               icon: Icons.meeting_room_outlined,
               title: '空闲教室',
-              subtitle: '自习室速查',
+              subtitle: '自习速查',
               cardOpacity: cardAlpha,
               onTap: () => Navigator.of(context).push(
                 MaterialPageRoute(
@@ -1086,7 +1233,7 @@ class SettingsThemeScreen extends StatelessWidget {
             _CompactHubTile(
               icon: Icons.auto_fix_high_rounded,
               title: '一键评教',
-              subtitle: '自动填好评',
+              subtitle: '自动好评',
               cardOpacity: cardAlpha,
               onTap: () => Navigator.of(context).push(
                 MaterialPageRoute(
@@ -1097,7 +1244,7 @@ class SettingsThemeScreen extends StatelessWidget {
             _CompactHubTile(
               icon: Icons.fact_check_outlined,
               title: '学校选课',
-              subtitle: '预选与正选',
+              subtitle: '预选正选',
               cardOpacity: cardAlpha,
               onTap: () => Navigator.of(context).push(
                 MaterialPageRoute(
@@ -1189,6 +1336,24 @@ class SettingsThemeScreen extends StatelessWidget {
                 trailing: const Icon(Icons.chevron_right_rounded),
                 onTap: () => _openBackgroundSheet(context),
               ),
+              const Divider(height: 2),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                leading: Icon(Icons.translate_rounded, color: scheme.primary),
+                title: const Text(
+                  '主页每日卡片（名言 / 单词 / 关闭）',
+                  style: TextStyle(fontSize: 13.8, fontWeight: FontWeight.w700),
+                ),
+                subtitle: Text(
+                  settings.dailyCardMode == DailyCardMode.word
+                      ? '每日单词 · ${settings.wordBook.shortCode} · 每天 ${settings.dailyWordCount} 词'
+                      : settings.dailyCardMode.label,
+                  style: const TextStyle(fontSize: 11.5),
+                ),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () => _openDailyCardSheet(context),
+              ),
             ],
           ),
         ),
@@ -1268,6 +1433,19 @@ class SettingsThemeScreen extends StatelessWidget {
                 value: settings.notifyUpcomingExam,
                 onChanged: (v) => controller.updateThemeSettings(
                   settings.copyWith(notifyUpcomingExam: v),
+                ),
+              ),
+              const Divider(height: 2),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                title: const Text(
+                  '自动同步教务考试到倒数日',
+                  style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+                ),
+                value: settings.autoExamCountdown,
+                onChanged: (v) => controller.updateThemeSettings(
+                  settings.copyWith(autoExamCountdown: v),
                 ),
               ),
               const Divider(height: 2),

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../models/models.dart';
 import '../state/app_controller.dart';
 import '../widgets/dynamic_background.dart';
+import '../widgets/glass_modal.dart';
 import 'course_selection_screen.dart';
 
 class GradesScreen extends StatefulWidget {
@@ -15,6 +16,174 @@ class GradesScreen extends StatefulWidget {
 
 class _GradesScreenState extends State<GradesScreen> {
   String _selectedSemesterKey = 'ALL';
+
+  Future<void> _editGraduationTarget(BuildContext context) async {
+    final current = widget.controller.themeSettings.graduationTargetCredits;
+    final ctrl = TextEditingController(text: current.toStringAsFixed(1));
+    await showGlassDialog<void>(
+      context: context,
+      builder: (ctx) => GlassModalCard(
+        icon: Icons.school_rounded,
+        title: '设置毕业目标总学分',
+        subtitle: '不同专业毕业学分要求略有差异（如 165 ~ 185 学分）',
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () async {
+              final parsed = double.tryParse(ctrl.text.trim());
+              if (parsed == null || parsed < 30 || parsed > 400) return;
+              await widget.controller.updateThemeSettings(
+                widget.controller.themeSettings.copyWith(
+                  graduationTargetCredits: parsed,
+                ),
+              );
+              if (ctx.mounted) Navigator.of(ctx).pop();
+            },
+            child: const Text('保存'),
+          ),
+        ],
+        child: TextField(
+          controller: ctrl,
+          autofocus: true,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          decoration: const InputDecoration(
+            labelText: '目标毕业学分',
+            hintText: '例如：183.0',
+            suffixText: '学分',
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildGraduationProgressCard(
+    BuildContext context, {
+    required List<GradeItem> allGrades,
+    required double totalEarnedCredits,
+    required double cardAlpha,
+    required ColorScheme scheme,
+  }) {
+    final target = widget.controller.themeSettings.graduationTargetCredits;
+    final ratio = (totalEarnedCredits / target).clamp(0.0, 1.0);
+    final remaining = (target - totalEarnedCredits).clamp(0.0, target);
+
+    final Map<String, double> byCategory = {};
+    for (final g in allGrades) {
+      if (g.credit <= 0) continue;
+      final passed = (g.gpa ?? 0) > 0 || (g.numericScore ?? 0) >= 60;
+      if (!passed) continue;
+      final cat = g.category.trim().isNotEmpty ? g.category.trim() : '其他课程';
+      byCategory[cat] = (byCategory[cat] ?? 0) + g.credit;
+    }
+    final sortedCats = byCategory.entries.toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
+
+    return GlassCard(
+      opacityOverride: cardAlpha,
+      padding: const EdgeInsets.fromLTRB(15, 13, 15, 13),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.school_outlined, size: 17, color: scheme.primary),
+              const SizedBox(width: 6),
+              Text(
+                '毕业学分进度',
+                style: TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w800,
+                  color: scheme.onSurface,
+                ),
+              ),
+              const Spacer(),
+              InkWell(
+                borderRadius: BorderRadius.circular(8),
+                onTap: () => _editGraduationTarget(context),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 2,
+                  ),
+                  child: Text(
+                    '目标 ${target.toStringAsFixed(1)} · 修改',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                      color: scheme.primary,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                '已修 ${totalEarnedCredits.toStringAsFixed(1)} / ${target.toStringAsFixed(1)} 学分',
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                  color: scheme.onSurface,
+                ),
+              ),
+              Text(
+                remaining <= 0
+                    ? '已达毕业学分目标！'
+                    : '${(ratio * 100).toStringAsFixed(1)}% · 还差 ${remaining.toStringAsFixed(1)} 分',
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                  color: scheme.primary,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(6),
+            child: LinearProgressIndicator(
+              value: ratio,
+              minHeight: 6,
+              backgroundColor: scheme.primary.withValues(alpha: 0.14),
+            ),
+          ),
+          if (sortedCats.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: sortedCats.map((e) {
+                return Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 3.5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: scheme.primary.withValues(alpha: 0.10),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Text(
+                    '${e.key} ${e.value.toStringAsFixed(1)}',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: scheme.onSurface,
+                    ),
+                  ),
+                );
+              }).toList(),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -248,7 +417,18 @@ class _GradesScreenState extends State<GradesScreen> {
             ),
           ),
 
-          const SizedBox(height: 14),
+          const SizedBox(height: 12),
+
+          if (_selectedSemesterKey == 'ALL' && allGrades.isNotEmpty) ...[
+            _buildGraduationProgressCard(
+              context,
+              allGrades: allGrades,
+              totalEarnedCredits: totalEarnedCredits,
+              cardAlpha: cardAlpha,
+              scheme: scheme,
+            ),
+            const SizedBox(height: 12),
+          ],
 
           // 学期筛选胶囊条
           if (semKeys.isNotEmpty)

@@ -239,7 +239,7 @@ class _MemoCountdownScreenState extends State<MemoCountdownScreen> {
                         value: 1,
                         icon: const Icon(Icons.hourglass_bottom_rounded, size: 18),
                         label: Text(
-                          '重要倒数日 (${widget.controller.sortedActiveCountdowns.length})',
+                          '重要倒数日 (${widget.controller.mergedActiveCountdowns.length})',
                         ),
                       ),
                     ],
@@ -393,131 +393,200 @@ class _MemoCountdownScreenState extends State<MemoCountdownScreen> {
     ColorScheme scheme,
   ) {
     final now = DateTime.now();
-    final list = [...widget.controller.countdowns]..sort((a, b) {
-      if (a.isPinned != b.isPinned) return a.isPinned ? -1 : 1;
-      return a.daysRemaining(now).compareTo(b.daysRemaining(now));
-    });
+    final settings = widget.controller.themeSettings;
+    final activeMerged = widget.controller.mergedActiveCountdowns;
+    final pastCustom = widget.controller.countdowns
+        .where((c) => c.daysRemaining(now) < 0)
+        .toList()
+      ..sort((a, b) => b.daysRemaining(now).compareTo(a.daysRemaining(now)));
+    final list = [...activeMerged, ...pastCustom];
 
-    if (list.isEmpty) {
-      return Center(
-        child: Text(
-          '暂无重要日程，点击右下角添加「距离 XXX 还有多少天」~',
-          style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 13.5),
-        ),
-      );
-    }
-
-    return ListView.separated(
+    return ListView(
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
-      itemCount: list.length,
-      separatorBuilder: (_, _) => const SizedBox(height: 10),
-      itemBuilder: (ctx, i) {
-        final item = list[i];
-        final days = item.daysRemaining(now);
-        final isPast = days < 0;
-        return GlassCard(
+      children: [
+        GlassCard(
           opacityOverride: cardAlpha,
-          padding: const EdgeInsets.all(14),
-          child: Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+          child: SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text(
+              '自动同步教务考试到倒数日',
+              style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
+            ),
+            subtitle: Text(
+              '开启后未结束的考试将自动合并显示在主页与倒数日列表',
+              style: TextStyle(fontSize: 11.2, color: scheme.onSurfaceVariant),
+            ),
+            value: settings.autoExamCountdown,
+            onChanged: (v) {
+              widget.controller.updateThemeSettings(
+                settings.copyWith(autoExamCountdown: v),
+              );
+            },
+          ),
+        ),
+        const SizedBox(height: 10),
+        if (list.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 48),
+            child: Center(
+              child: Text(
+                '暂无重要日程，点击右下角添加「距离 XXX 还有多少天」~',
+                style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 13.5),
+              ),
+            ),
+          )
+        else
+          ...list.map((item) {
+            final days = item.daysRemaining(now);
+            final isPast = days < 0;
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: GlassCard(
+                opacityOverride: cardAlpha,
+                padding: const EdgeInsets.all(14),
+                child: Row(
                   children: [
-                    Row(
-                      children: [
-                        if (item.isPinned) ...[
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 6,
-                              vertical: 1.5,
-                            ),
-                            margin: const EdgeInsets.only(right: 6),
-                            decoration: BoxDecoration(
-                              color: scheme.primary.withValues(alpha: 0.16),
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                            child: Text(
-                              '主页置顶',
-                              style: TextStyle(
-                                fontSize: 10,
-                                fontWeight: FontWeight.w800,
-                                color: scheme.primary,
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              if (item.isAutoExam) ...[
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 1.5,
+                                  ),
+                                  margin: const EdgeInsets.only(right: 6),
+                                  decoration: BoxDecoration(
+                                    color:
+                                        scheme.tertiary.withValues(alpha: 0.16),
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  child: Text(
+                                    '教务考试',
+                                    style: TextStyle(
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w800,
+                                      color: scheme.tertiary,
+                                    ),
+                                  ),
+                                ),
+                              ] else if (item.isPinned) ...[
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 1.5,
+                                  ),
+                                  margin: const EdgeInsets.only(right: 6),
+                                  decoration: BoxDecoration(
+                                    color:
+                                        scheme.primary.withValues(alpha: 0.16),
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  child: Text(
+                                    '主页置顶',
+                                    style: TextStyle(
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w800,
+                                      color: scheme.primary,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                              Flexible(
+                                child: Text(
+                                  '距离 ${item.title}',
+                                  style: const TextStyle(
+                                    fontSize: 14.5,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
                               ),
+                            ],
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            item.subtitle.isNotEmpty
+                                ? item.subtitle
+                                : '目标日期：${item.formattedDate}',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: scheme.onSurfaceVariant,
                             ),
                           ),
                         ],
-                        Flexible(
-                          child: Text(
-                            '距离 ${item.title}',
-                            style: const TextStyle(
-                              fontSize: 14.5,
-                              fontWeight: FontWeight.w800,
-                            ),
+                      ),
+                    ),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Text(
+                          isPast
+                              ? '已过 ${-days} 天'
+                              : (days == 0 ? '就在今天！' : '还有 $days 天'),
+                          style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w900,
+                            color: isPast
+                                ? scheme.outline
+                                : (item.isAutoExam
+                                    ? scheme.tertiary
+                                    : scheme.primary),
                           ),
                         ),
+                        if (!item.isAutoExam)
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              IconButton(
+                                visualDensity: VisualDensity.compact,
+                                tooltip: '设为主页置顶',
+                                onPressed: () => widget.controller
+                                    .toggleCountdownPin(item.id),
+                                icon: Icon(
+                                  item.isPinned
+                                      ? Icons.star_rounded
+                                      : Icons.star_border_rounded,
+                                  size: 19,
+                                  color: item.isPinned
+                                      ? Colors.amber
+                                      : scheme.outline,
+                                ),
+                              ),
+                              IconButton(
+                                visualDensity: VisualDensity.compact,
+                                onPressed: () =>
+                                    widget.controller.deleteCountdown(item.id),
+                                icon: Icon(
+                                  Icons.delete_outline_rounded,
+                                  size: 18,
+                                  color: scheme.error.withValues(alpha: 0.8),
+                                ),
+                              ),
+                            ],
+                          )
+                        else
+                          Padding(
+                            padding: const EdgeInsets.only(top: 4),
+                            child: Text(
+                              item.formattedDate,
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                color: scheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ),
                       ],
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      '目标日期：${item.formattedDate}',
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        color: scheme.onSurfaceVariant,
-                      ),
                     ),
                   ],
                 ),
               ),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Text(
-                    isPast
-                        ? '已过 ${-days} 天'
-                        : (days == 0 ? '就在今天！' : '还有 $days 天'),
-                    style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w900,
-                      color: isPast ? scheme.outline : scheme.primary,
-                    ),
-                  ),
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      IconButton(
-                        visualDensity: VisualDensity.compact,
-                        tooltip: '设为主页置顶',
-                        onPressed: () =>
-                            widget.controller.toggleCountdownPin(item.id),
-                        icon: Icon(
-                          item.isPinned
-                              ? Icons.star_rounded
-                              : Icons.star_border_rounded,
-                          size: 19,
-                          color: item.isPinned
-                              ? Colors.amber
-                              : scheme.outline,
-                        ),
-                      ),
-                      IconButton(
-                        visualDensity: VisualDensity.compact,
-                        onPressed: () =>
-                            widget.controller.deleteCountdown(item.id),
-                        icon: Icon(
-                          Icons.delete_outline_rounded,
-                          size: 18,
-                          color: scheme.error.withValues(alpha: 0.8),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ],
-          ),
-        );
-      },
+            );
+          }),
+      ],
     );
   }
 }

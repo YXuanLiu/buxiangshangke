@@ -652,18 +652,22 @@ class MemoItem {
       );
 }
 
-/// 自定义重要日程倒数日（「距离 XXX 还有多少天」）
+/// 自定义重要日程倒数日（「距离 XXX 还有多少天」）或自动同步的教务考试倒数
 class CountdownItem {
   final String id;
   final String title; // 如 "英语六级笔试"
   final DateTime targetDate;
   final bool isPinned;
+  final bool isAutoExam;
+  final String subtitle;
 
   const CountdownItem({
     required this.id,
     required this.title,
     required this.targetDate,
     this.isPinned = false,
+    this.isAutoExam = false,
+    this.subtitle = '',
   });
 
   int daysRemaining(DateTime now) {
@@ -679,12 +683,16 @@ class CountdownItem {
     String? title,
     DateTime? targetDate,
     bool? isPinned,
+    bool? isAutoExam,
+    String? subtitle,
   }) {
     return CountdownItem(
       id: id,
       title: title ?? this.title,
       targetDate: targetDate ?? this.targetDate,
       isPinned: isPinned ?? this.isPinned,
+      isAutoExam: isAutoExam ?? this.isAutoExam,
+      subtitle: subtitle ?? this.subtitle,
     );
   }
 
@@ -693,6 +701,8 @@ class CountdownItem {
         'title': title,
         'targetDate': formattedDate,
         'isPinned': isPinned,
+        'isAutoExam': isAutoExam,
+        'subtitle': subtitle,
       };
 
   factory CountdownItem.fromJson(Map<String, dynamic> json) => CountdownItem(
@@ -701,5 +711,49 @@ class CountdownItem {
         targetDate: DateTime.tryParse((json['targetDate'] ?? '').toString()) ??
             DateTime.now().add(const Duration(days: 7)),
         isPinned: json['isPinned'] == true,
+        isAutoExam: json['isAutoExam'] == true,
+        subtitle: (json['subtitle'] ?? '').toString(),
+      );
+}
+
+/// 教务系统校历缓存（支持每年随教务置顶通知与学期起止时间自动更新）
+class SchoolCalendarCache {
+  final String title;
+  final String noticeUrl;
+  final String publishDate;
+  final String semesterRangeText;
+  final DateTime? semesterEndDate;
+  final DateTime? syncedAt;
+
+  const SchoolCalendarCache({
+    this.title = '',
+    this.noticeUrl = '',
+    this.publishDate = '',
+    this.semesterRangeText = '',
+    this.semesterEndDate,
+    this.syncedAt,
+  });
+
+  Map<String, dynamic> toJson() => {
+        'title': title,
+        'noticeUrl': noticeUrl,
+        'publishDate': publishDate,
+        'semesterRangeText': semesterRangeText,
+        'semesterEndDate': semesterEndDate?.toIso8601String(),
+        'syncedAt': syncedAt?.toIso8601String(),
+      };
+
+  factory SchoolCalendarCache.fromJson(Map<String, dynamic> json) =>
+      SchoolCalendarCache(
+        title: (json['title'] ?? '').toString(),
+        noticeUrl: (json['noticeUrl'] ?? '').toString(),
+        publishDate: (json['publishDate'] ?? '').toString(),
+        semesterRangeText: (json['semesterRangeText'] ?? '').toString(),
+        semesterEndDate: json['semesterEndDate'] != null
+            ? DateTime.tryParse(json['semesterEndDate'].toString())
+            : null,
+        syncedAt: json['syncedAt'] != null
+            ? DateTime.tryParse(json['syncedAt'].toString())
+            : null,
       );
 }
