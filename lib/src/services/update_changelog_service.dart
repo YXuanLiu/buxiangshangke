@@ -24,7 +24,7 @@ class VersionHistoryEntry {
 
 class AppVersionService {
   static const String currentVersion = '1.2.1';
-  static const int currentBuildNumber = 6;
+  static const int currentBuildNumber = 7;
 
   static const String githubRepo = 'YXuanLiu/buxiangshangke';
   static const String landingPageUrl =
@@ -40,7 +40,7 @@ class AppVersionService {
       releaseTime: '2026-12-15 21:10',
       changes: [
         '【学校校历（每年自动更新）】新增离线逐周交互月历（高亮本周与今日）及教务最新官方校历原件直达入口，每年随教务首页通知自动更新。',
-        '【主页每日卡片三态升级】每日一句支持自由开关，并可切换为「每日单词」模式（内置完整四级 3739 词、六级 3475 词、雅思 5275 词共 12489 词离线核心大词库，可选每天 1/3/5/10 词与已掌握打卡），同步联动安卓桌面课表微件。',
+        '【主页每日卡片三态升级】每日一句支持自由开关，并可切换为「每日单词」模式（内置精选四级真题核心词 1,162 词、六级真题核心词 1,189 词、雅思核心词 3,396 词，共 5,747 词纯离线真题核心词库，剔除初中低阶基础词，可选每天 1/3/5/10 词与已掌握打卡），同步联动安卓桌面课表微件。',
         '【考试自动同步倒数日】开启后未结束的教务考试会自动合并展示在主页与倒数日列表，考场座位一目了然。',
         '【毕业学分进度 & 教学执行计划】成绩页全部学期视图新增按课程性质分类的毕业学分进度条（目标学分可自定义）；百宝箱新增「培养计划」入口预览下学期课程，并上线寒暑假温馨假期模式。',
       ],

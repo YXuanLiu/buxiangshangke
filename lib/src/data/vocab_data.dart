@@ -19,14 +19,14 @@ class VocabWord {
   });
 }
 
-/// 完整离线四级 (CET-4) / 六级 (CET-6) / 雅思 (IELTS) 核心大词库引擎
-/// 资产以 gzip 压缩的紧凑 JSON 打包在 assets/vocab/ 下（共 12,489 词，约 625 KB），
-/// 首次使用时毫秒级解压缓存到内存，零网络依赖。
+/// 完整离线四级 (CET-4) / 六级 (CET-6) / 雅思 (IELTS) 真题核心词库引擎
+/// 资产以 gzip 压缩的紧凑 JSON 打包在 assets/vocab/ 下（共 5,747 词，约 288 KB），
+/// 剔除初中基础词与功能词，首次使用时毫秒级解压缓存到内存，零网络依赖。
 class VocabRepository {
   static const Map<WordBookType, int> knownCounts = {
-    WordBookType.cet4: 3739,
-    WordBookType.cet6: 3475,
-    WordBookType.ielts: 5275,
+    WordBookType.cet4: 1162,
+    WordBookType.cet6: 1189,
+    WordBookType.ielts: 3396,
   };
 
   static int get totalKnownCount =>
@@ -114,27 +114,21 @@ class VocabRepository {
     );
   }
 
-  // 极早期异步解压完成前的首帧兜底精选词（仅占几百字节）
+  // 极早期异步解压完成前的首帧兜底真题核心词
   static const List<VocabWord> _fallbackCet4 = [
-    VocabWord(word: 'enormous', phonetic: "/ɪ'nɔrməs/", pos: 'adj.', meaning: '巨大的，庞大的', example: 'an enormous bunch of flowers'),
-    VocabWord(word: 'eyesight', phonetic: "/'aɪsaɪt/", pos: 'n.', meaning: '视力，目力', example: 'He had a problem with his eyesight.'),
-    VocabWord(word: 'exhibition', phonetic: "/,ɛksɪ'bɪʃən/", pos: 'n.', meaning: '展览会；展览，陈列', example: 'an exhibition of black and white photographs'),
-    VocabWord(word: 'accomplish', phonetic: '/əˈkʌmplɪʃ/', pos: 'v.', meaning: '完成；实现', example: 'We accomplished the lab task ahead of schedule.'),
-    VocabWord(word: 'accurate', phonetic: '/ˈækjərət/', pos: 'adj.', meaning: '精确的；准确的', example: 'Please make sure the measurements are accurate.'),
+    VocabWord(word: 'compel', phonetic: '/kəmˈpel/', pos: 'v.', meaning: '强迫；迫使', example: 'The law can compel employers to provide safe working conditions.'),
+    VocabWord(word: 'implication', phonetic: '/ˌɪmplɪˈkeɪʃn/', pos: 'n.', meaning: '含义；暗示；可能的影响', example: 'They failed to consider the wider implications of the policy.'),
+    VocabWord(word: 'applicant', phonetic: '/ˈæplɪkənt/', pos: 'n.', meaning: '申请人', example: 'There were over fifty applicants for the research position.'),
   ];
 
   static const List<VocabWord> _fallbackCet6 = [
-    VocabWord(word: 'disposable', phonetic: "/dɪ'spozəbl/", pos: 'adj.', meaning: '可任意使用的；n. 一次性物品', example: 'disposable resources'),
-    VocabWord(word: 'peninsula', phonetic: "/pə'nɪnsələ/", pos: 'n.', meaning: '半岛', example: 'the Korean peninsula'),
-    VocabWord(word: 'canvas', phonetic: "/'kænvəs/", pos: 'n.', meaning: '帆布；画布，油画', example: 'a canvas bag'),
-    VocabWord(word: 'ambiguous', phonetic: '/æmˈbɪɡjuəs/', pos: 'adj.', meaning: '模棱两可的；含糊的', example: 'The wording of the rule is slightly ambiguous.'),
-    VocabWord(word: 'coherent', phonetic: '/kəʊˈhɪərənt/', pos: 'adj.', meaning: '连贯的；条理清晰的', example: 'Write a coherent essay with clear transitions.'),
+    VocabWord(word: 'applicable', phonetic: '/ˈæplɪkəbl/', pos: 'adj.', meaning: '适用的；合适的', example: 'This rule is not applicable to international students.'),
+    VocabWord(word: 'frustrate', phonetic: '/frʌˈstreɪt/', pos: 'v.', meaning: '使沮丧；挫败', example: 'Constant delays began to frustrate the entire project team.'),
+    VocabWord(word: 'ambiguous', phonetic: '/æmˈbɪɡjuəs/', pos: 'adj.', meaning: '模棱两可的；含糊的', example: 'The wording of the clause is slightly ambiguous.'),
   ];
 
   static const List<VocabWord> _fallbackIelts = [
-    VocabWord(word: 'load', phonetic: '/lod/', pos: 'v.', meaning: '装载；装；n. 负荷', example: 'Have you finished loading up?'),
-    VocabWord(word: 'bounce', phonetic: '/baʊns/', pos: 'v.', meaning: '弹起，反弹；n. 活力，精力', example: 'Stop bouncing up and down on the sofa.'),
-    VocabWord(word: 'typhoon', phonetic: "/taɪ'fʊn/", pos: 'n.', meaning: '台风，强热带风暴', example: 'The coastal city prepared well for the typhoon.'),
+    VocabWord(word: 'contrived', phonetic: '/kənˈtraɪvd/', pos: 'adj.', meaning: '人为的；不自然的', example: 'The ending of the film felt somewhat contrived.'),
     VocabWord(word: 'sustainable', phonetic: '/səˈsteɪnəbl/', pos: 'adj.', meaning: '可持续的；环保的', example: 'Cities need sustainable water management systems.'),
     VocabWord(word: 'mitigate', phonetic: '/ˈmɪtɪɡeɪt/', pos: 'v.', meaning: '减轻；缓和', example: 'Green roofs help mitigate urban heat islands.'),
   ];
