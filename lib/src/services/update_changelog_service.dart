@@ -23,12 +23,18 @@ class VersionHistoryEntry {
 }
 
 class AppVersionService {
-  static const String currentVersion = '1.2.1';
-  static const int currentBuildNumber = 7;
+  static const String currentVersion = '1.2.2';
+  static const int currentBuildNumber = 8;
 
   static const String githubRepo = 'YXuanLiu/buxiangshangke';
+  static const String workerBaseUrl =
+      'https://buxiangshangke-api.buxiangshangke-fjut.workers.dev';
   static const String landingPageUrl =
       'https://yxuanliu.github.io/buxiangshangke';
+  static const List<String> defaultMirrorPrefixes = [
+    'https://gh-proxy.com/',
+    'https://ghfast.top/',
+  ];
 
   static const String _kLastSeenVersion = 'fjut_last_seen_version';
   static const String _kIgnoredRemoteVersion = 'fjut_ignored_remote_version';
@@ -36,7 +42,17 @@ class AppVersionService {
   /// 完整历史版本更新记录（可上下滑动完整查看所有历史公告与更新时间）
   static const List<VersionHistoryEntry> fullHistory = [
     VersionHistoryEntry(
-      version: 'v1.2.1（当前版本）',
+      version: 'v1.2.2（当前版本）',
+      releaseTime: '2026-12-17 13:40',
+      changes: [
+        '【防限流云端更新推送】升级为 Cloudflare 云端缓存接口 + 静态发布清单 + GitHub 官方接口四重自动容错检测，彻底解决 5G 移动流量与校园网共用 IP 触发限流导致收不到新版本推送的问题。',
+        '【修复「已是最新版」误报】修复此前网络或接口受限时误提示「当前已是最新版本」的问题，异常时将明确提示并支持一键直达在线下载页。',
+        '【多线路内置加速直装】内置直装升级为多条云端可控加速通道自动切换（支持 gh-proxy 等高速节点自动回退 GitHub 官方源），下载更稳更顺畅。',
+        '【建议留言板永久云端直连】升级反馈通道默认直连 24 小时云端留言板服务，随时提交建议更快速稳定。',
+      ],
+    ),
+    VersionHistoryEntry(
+      version: 'v1.2.1',
       releaseTime: '2026-12-15 21:10',
       changes: [
         '【学校校历（每年自动更新）】新增离线逐周交互月历（高亮本周与今日）及教务最新官方校历原件直达入口，每年随教务首页通知自动更新。',
@@ -298,44 +314,80 @@ class AppVersionService {
     );
   }
 
-  static Future<void> checkGithubUpdate(
-    BuildContext context, {
-    required bool manual,
-  }) async {
+  static Future<_RemoteReleaseInfo?> _fetchRemoteReleaseInfo() async {
+    const reqHeaders = {
+      'Accept': 'application/json',
+      'User-Agent': 'Buxiangshangke/$currentVersion',
+    };
+
+    // 1. 优先查自有 Cloudflare Worker 边缘缓存接口（国内直连秒回，无 GitHub API 60次/h IP 限流）
+    // 2. 回退查加速镜像与 GitHub Raw 静态发布清单（无限流）
+    final manifestEndpoints = [
+      '$workerBaseUrl/api/latest-release',
+      'https://gh-proxy.com/https://raw.githubusercontent.com/$githubRepo/main/latest_release.json',
+      'https://raw.githubusercontent.com/$githubRepo/main/latest_release.json',
+    ];
+    for (final endpoint in manifestEndpoints) {
+      try {
+        final resp = await http
+            .get(Uri.parse(endpoint), headers: reqHeaders)
+            .timeout(const Duration(seconds: 6));
+        if (resp.statusCode != 200) continue;
+        final rawText = utf8.decode(resp.bodyBytes).replaceFirst('\uFEFF', '');
+        final data = jsonDecode(rawText);
+        if (data is! Map<String, dynamic>) continue;
+        final verRaw = (data['version'] ?? data['tag_name'] ?? '')
+            .toString()
+            .trim();
+        final ver = verRaw.replaceFirst(RegExp(r'^[vV]'), '');
+        if (ver.isEmpty) continue;
+
+        final apkRaw = (data['apk_url'] ?? '').toString().trim();
+        final htmlUrl =
+            (data['html_url'] ?? 'https://github.com/$githubRepo/releases')
+                .toString();
+        final notes = (data['body'] ?? '包含功能优化与体验升级，可直接覆盖安装。')
+            .toString()
+            .trim();
+        final List<String> mirrors = [];
+        final rawMirrors = data['mirror_prefixes'];
+        if (rawMirrors is List) {
+          for (final item in rawMirrors) {
+            final s = item?.toString().trim() ?? '';
+            if (s.startsWith('https://')) mirrors.add(s);
+          }
+        }
+        return _RemoteReleaseInfo(
+          version: ver,
+          notes: notes,
+          apkDownloadUrl: apkRaw.isEmpty ? null : apkRaw,
+          htmlUrl: htmlUrl,
+          mirrorPrefixes: mirrors.isNotEmpty ? mirrors : defaultMirrorPrefixes,
+        );
+      } catch (_) {}
+    }
+
+    // 3. 最终兜底：直连 GitHub Releases API
     try {
       final uri = Uri.parse(
         'https://api.github.com/repos/$githubRepo/releases/latest',
       );
       final resp = await http
-          .get(uri, headers: {'Accept': 'application/vnd.github+json'})
-          .timeout(const Duration(seconds: 8));
-
-      if (resp.statusCode != 200) {
-        if (manual && context.mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('当前已是最新版本 v$currentVersion')),
-          );
-        }
-        return;
-      }
+          .get(
+            uri,
+            headers: const {
+              'Accept': 'application/vnd.github+json',
+              'User-Agent': 'Buxiangshangke/$currentVersion',
+            },
+          )
+          .timeout(const Duration(seconds: 7));
+      if (resp.statusCode != 200) return null;
 
       final data =
           jsonDecode(utf8.decode(resp.bodyBytes)) as Map<String, dynamic>;
       final tagRaw = (data['tag_name'] ?? '').toString().trim();
       final remoteVer = tagRaw.replaceFirst(RegExp(r'^[vV]'), '');
-      if (!_isNewerVersion(remoteVer, currentVersion)) {
-        if (manual && context.mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('当前已是最新版本 v$currentVersion')),
-          );
-        }
-        return;
-      }
-
-      final prefs = await SharedPreferences.getInstance();
-      if (!manual && prefs.getString(_kIgnoredRemoteVersion) == remoteVer) {
-        return;
-      }
+      if (remoteVer.isEmpty) return null;
 
       String? apkDownloadUrl;
       final assets = data['assets'];
@@ -357,15 +409,69 @@ class AppVersionService {
           .toString()
           .trim();
 
+      return _RemoteReleaseInfo(
+        version: remoteVer,
+        notes: notes,
+        apkDownloadUrl: apkDownloadUrl,
+        htmlUrl: htmlUrl,
+        mirrorPrefixes: defaultMirrorPrefixes,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<void> checkGithubUpdate(
+    BuildContext context, {
+    required bool manual,
+  }) async {
+    try {
+      final info = await _fetchRemoteReleaseInfo();
+      if (info == null) {
+        // 不再将接口限流(403)或网络受限误报为「当前已是最新版本」
+        if (manual && context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: const Text('检查更新受限（网络繁忙），可前往在线下载页查看'),
+              action: SnackBarAction(
+                label: '打开下载页',
+                onPressed: () {
+                  launchUrl(
+                    Uri.parse(landingPageUrl),
+                    mode: LaunchMode.externalApplication,
+                  );
+                },
+              ),
+            ),
+          );
+        }
+        return;
+      }
+
+      if (!_isNewerVersion(info.version, currentVersion)) {
+        if (manual && context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('当前已是最新版本 v$currentVersion')),
+          );
+        }
+        return;
+      }
+
+      final prefs = await SharedPreferences.getInstance();
+      if (!manual && prefs.getString(_kIgnoredRemoteVersion) == info.version) {
+        return;
+      }
+
       if (!context.mounted) return;
       await showGlassDialog<void>(
         context: context,
         barrierDismissible: false,
         builder: (ctx) => _InAppUpdateModal(
-          remoteVer: remoteVer,
-          notes: notes,
-          apkDownloadUrl: apkDownloadUrl,
-          htmlUrl: htmlUrl,
+          remoteVer: info.version,
+          notes: info.notes,
+          apkDownloadUrl: info.apkDownloadUrl,
+          htmlUrl: info.htmlUrl,
+          mirrorPrefixes: info.mirrorPrefixes,
           prefs: prefs,
         ),
       );
@@ -408,11 +514,28 @@ class AppVersionService {
   }
 }
 
+class _RemoteReleaseInfo {
+  final String version;
+  final String notes;
+  final String? apkDownloadUrl;
+  final String htmlUrl;
+  final List<String> mirrorPrefixes;
+
+  const _RemoteReleaseInfo({
+    required this.version,
+    required this.notes,
+    required this.apkDownloadUrl,
+    required this.htmlUrl,
+    required this.mirrorPrefixes,
+  });
+}
+
 class _InAppUpdateModal extends StatefulWidget {
   final String remoteVer;
   final String notes;
   final String? apkDownloadUrl;
   final String htmlUrl;
+  final List<String> mirrorPrefixes;
   final SharedPreferences prefs;
 
   const _InAppUpdateModal({
@@ -420,6 +543,7 @@ class _InAppUpdateModal extends StatefulWidget {
     required this.notes,
     required this.apkDownloadUrl,
     required this.htmlUrl,
+    required this.mirrorPrefixes,
     required this.prefs,
   });
 
@@ -450,7 +574,7 @@ class _InAppUpdateModalState extends State<_InAppUpdateModal> {
     IOSink? sink;
     try {
       final req = http.Request('GET', Uri.parse(url));
-      req.headers['User-Agent'] = 'Buxiangshangke-Updater/1.2.1';
+      req.headers['User-Agent'] = 'Buxiangshangke-Updater/1.2.2';
       final resp = await client
           .send(req)
           .timeout(const Duration(seconds: 10));
@@ -538,15 +662,31 @@ class _InAppUpdateModalState extends State<_InAppUpdateModal> {
     final tmpDir = await getTemporaryDirectory();
     final savePath = '${tmpDir.path}/buxiangshangke_v${widget.remoteVer}.apk';
 
-    // 1. 先尝试从加速镜像网站下载
-    final mirrorUrl = 'https://ghfast.top/$rawApkUrl';
-    bool ok = await _streamDownloadSingleUrl(
-      mirrorUrl,
-      savePath,
-      '加速网站下载中',
-    );
+    // 1. 依次尝试云端下发的多条加速镜像线路（如 gh-proxy.com -> ghfast.top）
+    final prefixes = widget.mirrorPrefixes.isNotEmpty
+        ? widget.mirrorPrefixes
+        : AppVersionService.defaultMirrorPrefixes;
+    bool ok = false;
+    for (int i = 0; i < prefixes.length; i++) {
+      final rawPrefix = prefixes[i].trim();
+      if (rawPrefix.isEmpty) continue;
+      final prefix = rawPrefix.endsWith('/') ? rawPrefix : '$rawPrefix/';
+      final mirrorUrl = '$prefix$rawApkUrl';
+      if (i > 0 && mounted) {
+        setState(() {
+          _progress = 0.02;
+          _statusText = '切换至备用加速线路 ${i + 1} 下载...';
+        });
+      }
+      ok = await _streamDownloadSingleUrl(
+        mirrorUrl,
+        savePath,
+        prefixes.length > 1 ? '加速线路 ${i + 1} 下载中' : '加速网站下载中',
+      );
+      if (ok || !mounted) break;
+    }
 
-    // 2. 若加速网站超时或异常，自动回退至 GitHub 官方源下载
+    // 2. 若全部加速线路超时或异常，自动回退至 GitHub 官方源下载
     if (!ok && mounted) {
       setState(() {
         _progress = 0.02;

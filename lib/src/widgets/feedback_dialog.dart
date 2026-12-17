@@ -58,7 +58,10 @@ Future<void> showFeedbackSubmitDialog(
               final resp = await http
                   .post(
                     Uri.parse('$endpoint/api/feedback'),
-                    headers: {'Content-Type': 'application/json; charset=utf-8'},
+                    headers: {
+                      'Content-Type': 'application/json; charset=utf-8',
+                      'User-Agent': 'Buxiangshangke/1.2.2',
+                    },
                     body: jsonEncode({
                       'studentHash': studentHash,
                       'name': controller.profile.name.isNotEmpty
@@ -91,7 +94,7 @@ Future<void> showFeedbackSubmitDialog(
               if (ctx.mounted) {
                 ScaffoldMessenger.of(context).showSnackBar(
                   const SnackBar(
-                    content: Text('站长本地主机当前正在休息或网络繁忙，请稍后再试~'),
+                    content: Text('当前网络繁忙或连接受限，请稍后再试~'),
                   ),
                 );
               }
@@ -154,17 +157,23 @@ Future<void> showFeedbackSubmitDialog(
 }
 
 Future<String> _resolveFeedbackServerUrl() async {
-  const defaultTunnel =
-      'https://prospects-factory-liberty-latex.trycloudflare.com';
+  const defaultCloudEndpoint =
+      'https://buxiangshangke-api.buxiangshangke-fjut.workers.dev';
   const configUrls = [
-    'https://ghfast.top/https://raw.githubusercontent.com/YXuanLiu/buxiangshangke/main/server_endpoint.json',
+    'https://gh-proxy.com/https://raw.githubusercontent.com/YXuanLiu/buxiangshangke/main/server_endpoint.json',
     'https://raw.githubusercontent.com/YXuanLiu/buxiangshangke/main/server_endpoint.json',
   ];
   for (final u in configUrls) {
     try {
-      final r = await http.get(Uri.parse(u)).timeout(const Duration(seconds: 4));
+      final r = await http
+          .get(
+            Uri.parse(u),
+            headers: const {'User-Agent': 'Buxiangshangke/1.2.2'},
+          )
+          .timeout(const Duration(milliseconds: 2500));
       if (r.statusCode == 200) {
-        final m = jsonDecode(utf8.decode(r.bodyBytes)) as Map<String, dynamic>;
+        final rawText = utf8.decode(r.bodyBytes).replaceFirst('\uFEFF', '');
+        final m = jsonDecode(rawText) as Map<String, dynamic>;
         final url = (m['tunnelUrl'] ?? '').toString().trim();
         if (url.startsWith('https://')) {
           return url.endsWith('/') ? url.substring(0, url.length - 1) : url;
@@ -172,5 +181,5 @@ Future<String> _resolveFeedbackServerUrl() async {
       }
     } catch (_) {}
   }
-  return defaultTunnel;
+  return defaultCloudEndpoint;
 }
