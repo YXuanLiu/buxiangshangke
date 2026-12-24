@@ -36,6 +36,78 @@ class MainActivity : FlutterActivity() {
                     MemoCountdownWidgetProvider.updateAllWidgets(applicationContext)
                     result.success(true)
                 }
+                "syncLockscreenCard" -> {
+                    val enabled = call.argument<Boolean>("enabled") ?: false
+                    val seedColor = (call.argument<Number>("seedColor")?.toInt()) ?: 0xFF0D9488.toInt()
+                    val themeMode = call.argument<String>("themeMode") ?: "system"
+                    val isDark = call.argument<Boolean>("isDark") ?: false
+                    val leadMinutes = call.argument<Int>("leadMinutes") ?: 15
+                    val showNext = call.argument<Boolean>("showNextCourse") ?: true
+                    val showProgress = call.argument<Boolean>("showProgress") ?: true
+                    val showDayEnd = call.argument<Boolean>("showDayEnd") ?: true
+                    val privacy = call.argument<Boolean>("privacyMode") ?: false
+                    CourseLiveCardManager.saveConfigAndRefresh(
+                        context = applicationContext,
+                        enabled = enabled,
+                        seedColor = seedColor,
+                        themeMode = themeMode,
+                        isDark = isDark,
+                        leadMinutes = leadMinutes,
+                        showNextCourse = showNext,
+                        showProgress = showProgress,
+                        showDayEnd = showDayEnd,
+                        privacyMode = privacy
+                    )
+                    result.success(true)
+                }
+                "sendLockscreenPreview" -> {
+                    val stateKey = call.argument<String>("state") ?: "ongoing"
+                    val seedColor = (call.argument<Number>("seedColor")?.toInt()) ?: 0xFF0D9488.toInt()
+                    val showNext = call.argument<Boolean>("showNextCourse") ?: true
+                    val showProgress = call.argument<Boolean>("showProgress") ?: true
+                    val privacy = call.argument<Boolean>("privacyMode") ?: false
+                    val ok = CourseLiveCardManager.sendPreviewNotification(
+                        context = applicationContext,
+                        stateKey = stateKey,
+                        seedColor = seedColor,
+                        showNextCourse = showNext,
+                        showProgress = showProgress,
+                        privacyMode = privacy
+                    )
+                    result.success(ok)
+                }
+                "openNotificationSettings" -> {
+                    try {
+                        val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                                putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+                            }
+                        } else {
+                            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                data = Uri.parse("package:$packageName")
+                            }
+                        }
+                        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        startActivity(intent)
+                        result.success(true)
+                    } catch (e: Exception) {
+                        result.success(false)
+                    }
+                }
+                "syncBgGradeCheck" -> {
+                    val enabled = call.argument<Boolean>("enabled") ?: false
+                    val intervalHours = call.argument<Int>("intervalHours") ?: 6
+                    GradeBgCheckWorker.configurePeriodicCheck(
+                        context = applicationContext,
+                        enabled = enabled,
+                        intervalHours = intervalHours
+                    )
+                    result.success(true)
+                }
+                "syncWebViewCookies" -> {
+                    GradeBgCheckWorker.syncCookiesSnapshot(applicationContext)
+                    result.success(true)
+                }
                 "setLauncherIcon" -> {
                     val key = call.argument<String>("key") ?: "icon_default"
                     val targetSuffix = ICON_ALIASES[key] ?: ".IconDefault"

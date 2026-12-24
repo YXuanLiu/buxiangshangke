@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import '../models/models.dart';
 import '../state/app_controller.dart';
+import '../utils/campus_location_helper.dart';
 import '../widgets/dynamic_background.dart';
+import '../widgets/glass_modal.dart';
 
 class ExamsScreen extends StatelessWidget {
   final AppController controller;
@@ -34,10 +36,10 @@ class ExamsScreen extends StatelessWidget {
           await controller.refreshData();
         } catch (e) {
           if (context.mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text(e.toString().replaceFirst('Exception: ', '')),
-              ),
+            showGlassToast(
+              context,
+              e.toString().replaceFirst('Exception: ', ''),
+              icon: Icons.error_outline_rounded,
             );
           }
         }
@@ -269,12 +271,25 @@ class _ExamCard extends StatelessWidget {
                   icon: Icons.access_time_rounded,
                   text: exam.rawTime,
                 ),
-                _MetaChip(
-                  icon: Icons.meeting_room_outlined,
-                  text: [
-                    exam.location,
-                    if (exam.campus.isNotEmpty) '(${exam.campus})',
-                  ].join(' '),
+                GestureDetector(
+                  onTap: exam.location.isEmpty || exam.location == '地点待定'
+                      ? null
+                      : () => CampusLocationHelper.showRoomLocationSheet(
+                          context,
+                          room: exam.location,
+                          campus: exam.campus,
+                        ),
+                  child: _MetaChip(
+                    icon: Icons.meeting_room_outlined,
+                    text: [
+                      exam.location,
+                      if (exam.campus.isNotEmpty) '(${exam.campus})',
+                      if (exam.location.isNotEmpty && exam.location != '地点待定')
+                        '· 导航 ›',
+                    ].join(' '),
+                    highlight:
+                        exam.location.isNotEmpty && exam.location != '地点待定',
+                  ),
                 ),
                 if (exam.seatNumber.isNotEmpty)
                   _MetaChip(
@@ -298,8 +313,13 @@ class _ExamCard extends StatelessWidget {
 class _MetaChip extends StatelessWidget {
   final IconData icon;
   final String text;
+  final bool highlight;
 
-  const _MetaChip({required this.icon, required this.text});
+  const _MetaChip({
+    required this.icon,
+    required this.text,
+    this.highlight = false,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -314,8 +334,8 @@ class _MetaChip extends StatelessWidget {
             text,
             style: TextStyle(
               fontSize: 12.5,
-              fontWeight: FontWeight.w500,
-              color: scheme.onSurface,
+              fontWeight: highlight ? FontWeight.w700 : FontWeight.w500,
+              color: highlight ? scheme.primary : scheme.onSurface,
             ),
           ),
         ),

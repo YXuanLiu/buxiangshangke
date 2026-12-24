@@ -48,14 +48,18 @@ class HomeScreen extends StatelessWidget {
     try {
       await controller.refreshData();
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('课表、考试与成绩已同步至最新')),
+        showGlassToast(
+          context,
+          '课表、考试与成绩已同步至最新',
+          icon: Icons.check_circle_outline_rounded,
         );
       }
     } catch (e) {
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))),
+        showGlassToast(
+          context,
+          e.toString().replaceFirst('Exception: ', ''),
+          icon: Icons.error_outline_rounded,
         );
       }
     }

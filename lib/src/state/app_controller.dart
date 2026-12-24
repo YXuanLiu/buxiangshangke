@@ -9,6 +9,7 @@ import '../services/notification_widget_service.dart';
 import '../storage/local_storage_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/export_share_helper.dart';
+import '../utils/schedule_resolver.dart';
 
 class AppController extends ChangeNotifier {
   final LocalStorageService storage;
@@ -17,7 +18,10 @@ class AppController extends ChangeNotifier {
 
   ThemeSettings _themeSettings;
   StudentProfile _profile;
-  List<CourseItem> _courses;
+  List<CourseItem> _rawCourses;
+  List<CourseItem> _effectiveCourses = const [];
+  List<CourseAdjustment> _courseAdjustments;
+  List<CourseAdjustment> _orphanedAdjustments = const [];
   List<PracticeCourse> _practiceCourses;
   List<PeriodTime> _periods;
   List<ExamItem> _exams;
@@ -25,6 +29,7 @@ class AppController extends ChangeNotifier {
   List<PartnerScheduleBundle> _partnerList;
   List<MemoItem> _memos;
   List<CountdownItem> _countdowns;
+  List<AchievementItem> _achievements;
   SchoolCalendarCache? _schoolCalendar;
   Set<String> _masteredWords;
 
@@ -39,6 +44,7 @@ class AppController extends ChangeNotifier {
   int _wordBatchOffset = 0;
   int _currentWordIndex = 0;
   int? _viewingPartnerIndex;
+  bool _lastPlatformIsDark = false;
 
   List<GradeItem> _pendingNewGradesPopup = const [];
 
@@ -48,7 +54,8 @@ class AppController extends ChangeNotifier {
     required this.notifyWidget,
   })  : _themeSettings = storage.loadThemeSettings(),
         _profile = storage.loadProfile(),
-        _courses = storage.loadCourses(),
+        _rawCourses = storage.loadCourses(),
+        _courseAdjustments = storage.loadCourseAdjustments(),
         _practiceCourses = storage.loadPracticeCourses(),
         _periods = storage.loadPeriods(),
         _exams = storage.loadExams(),
@@ -56,9 +63,11 @@ class AppController extends ChangeNotifier {
         _partnerList = storage.loadPartnerList(),
         _memos = storage.loadMemos(),
         _countdowns = storage.loadCountdowns(),
+        _achievements = storage.loadAchievements(),
         _schoolCalendar = storage.loadSchoolCalendar(),
         _masteredWords = storage.loadMasteredWords() {
     _selectedWeek = _profile.computeCurrentWeek(DateTime.now());
+    _rebuildEffectiveCourses();
     syncEngine.onStatusUpdate = (msg) {
       _syncMessage = msg;
       notifyListeners();
@@ -67,7 +76,11 @@ class AppController extends ChangeNotifier {
 
   ThemeSettings get themeSettings => _themeSettings;
   StudentProfile get profile => _profile;
-  List<CourseItem> get courses => _courses;
+  /// 合并本地临时调课后的最终有效课表（全 App、微件、提醒与锁屏卡片共用单一数据源）
+  List<CourseItem> get courses => _effectiveCourses;
+  List<CourseItem> get rawCourses => _rawCourses;
+  List<CourseAdjustment> get courseAdjustments => _courseAdjustments;
+  List<CourseAdjustment> get orphanedAdjustments => _orphanedAdjustments;
   List<PracticeCourse> get practiceCourses => _practiceCourses;
   List<PeriodTime> get periods => _periods;
   List<ExamItem> get exams => _exams;
@@ -75,9 +88,79 @@ class AppController extends ChangeNotifier {
   List<PartnerScheduleBundle> get partnerList => _partnerList;
   List<MemoItem> get memos => _memos;
   List<CountdownItem> get countdowns => _countdowns;
+  List<AchievementItem> get achievements => _achievements;
   SchoolCalendarCache? get schoolCalendar => _schoolCalendar;
   Set<String> get masteredWords => _masteredWords;
   int get currentWordIndex => _currentWordIndex;
+
+  String get currentSemesterKey =>
+      '${_profile.currentXnm}_${_profile.currentXqm}';
+
+  List<CourseAdjustment> get currentSemesterAdjustments => _courseAdjustments
+      .where((a) => a.semesterKey == currentSemesterKey)
+      .toList()
+    ..sort((a, b) => b.createdAtMs.compareTo(a.createdAtMs));
+
+  bool get effectiveDarkMode {
+    if (_themeSettings.themeMode == ThemeMode.dark) return true;
+    if (_themeSettings.themeMode == ThemeMode.light) return false;
+    return _lastPlatformIsDark;
+  }
+
+  void updatePlatformBrightness(Brightness b) {
+    final nextDark = b == Brightness.dark;
+    if (_lastPlatformIsDark != nextDark) {
+      _lastPlatformIsDark = nextDark;
+      if (_themeSettings.lockscreenCardEnabled &&
+          _themeSettings.themeMode == ThemeMode.system) {
+        notifyWidget.syncLockscreenCard(
+          settings: _themeSettings,
+          isDark: effectiveDarkMode,
+        );
+      }
+    }
+  }
+
+  void _rebuildEffectiveCourses() {
+    final res = ScheduleResolver.resolve(
+      rawCourses: _rawCourses,
+      adjustments: _courseAdjustments,
+      semesterKey: currentSemesterKey,
+      totalWeeks: _profile.totalWeeks,
+    );
+    _effectiveCourses = res.effectiveCourses;
+    _orphanedAdjustments = res.orphanedAdjustments;
+  }
+
+  Map<String, String> _buildAdjustedToOriginIdMap() {
+    final map = <String, String>{};
+    for (final a in _courseAdjustments) {
+      if (a.semesterKey == currentSemesterKey) {
+        map['adj_${a.id}'] = a.sourceCourseId;
+      }
+    }
+    return map;
+  }
+
+  Future<void> _syncEffectiveOutputs({bool rescheduleReminders = true}) async {
+    _rebuildEffectiveCourses();
+    await storage.saveEffectiveCourses(_effectiveCourses);
+    await _syncWidget();
+    if (rescheduleReminders) {
+      await notifyWidget.rescheduleAcademicReminders(
+        settings: _themeSettings,
+        profile: _profile,
+        courses: _effectiveCourses,
+        periods: _periods,
+        exams: _exams,
+        adjustedToOriginCourseId: _buildAdjustedToOriginIdMap(),
+      );
+    }
+    await notifyWidget.syncLockscreenCard(
+      settings: _themeSettings,
+      isDark: effectiveDarkMode,
+    );
+  }
 
   List<VocabWord> get todayWords => VocabRepository.wordsForDate(
         DateTime.now(),
@@ -179,7 +262,7 @@ class AppController extends ChangeNotifier {
   String get username => _username;
   String get password => _password;
   bool get rememberPassword => _rememberPassword;
-  bool get hasSavedData => _courses.isNotEmpty || _profile.name.isNotEmpty;
+  bool get hasSavedData => _rawCourses.isNotEmpty || _profile.name.isNotEmpty;
   bool get hasCredentials => _username.isNotEmpty && _password.isNotEmpty;
 
   bool get isSyncing => _isSyncing;
@@ -224,7 +307,18 @@ class AppController extends ChangeNotifier {
       });
     }
 
+    await storage.saveEffectiveCourses(_effectiveCourses);
     await _syncWidget();
+    await notifyWidget.syncLockscreenCard(
+      settings: _themeSettings,
+      isDark: effectiveDarkMode,
+    );
+    await notifyWidget.syncBackgroundGradeChecker(
+      enabled: hasCredentials && _themeSettings.notifyNewGrades,
+      intervalHours: _themeSettings.bgGradeCheckHours,
+      username: _username,
+      password: _password,
+    );
     notifyListeners();
 
     if (hasCredentials && hasSavedData && _themeSettings.notifyNewGrades) {
@@ -372,9 +466,9 @@ class AppController extends ChangeNotifier {
       payload.grades.map(_gradeSignature).toSet(),
     );
 
-    final customCourses = _courses.where((c) => c.isCustom).toList();
+    final customCourses = _rawCourses.where((c) => c.isCustom).toList();
     _profile = payload.profile;
-    _courses = [...payload.courses, ...customCourses];
+    _rawCourses = [...payload.courses, ...customCourses];
     _practiceCourses = payload.practiceCourses;
     _periods = payload.periods;
     _exams = payload.exams;
@@ -383,10 +477,12 @@ class AppController extends ChangeNotifier {
       _schoolCalendar = payload.schoolCalendar;
     }
     _selectedWeek = _profile.computeCurrentWeek(DateTime.now());
+    _rebuildEffectiveCourses();
 
     await Future.wait([
       storage.saveProfile(_profile),
-      storage.saveCourses(_courses),
+      storage.saveCourses(_rawCourses),
+      storage.saveEffectiveCourses(_effectiveCourses),
       storage.savePracticeCourses(_practiceCourses),
       storage.savePeriods(_periods),
       storage.saveExams(_exams),
@@ -394,14 +490,14 @@ class AppController extends ChangeNotifier {
       if (_schoolCalendar != null) storage.saveSchoolCalendar(_schoolCalendar!),
     ]);
 
-    await _syncWidget();
-    await notifyWidget.rescheduleAcademicReminders(
-      settings: _themeSettings,
-      profile: _profile,
-      courses: _courses,
-      periods: _periods,
-      exams: _exams,
+    await notifyWidget.syncWebViewCookiesForBgCheck();
+    await notifyWidget.syncBackgroundGradeChecker(
+      enabled: hasCredentials && _themeSettings.notifyNewGrades,
+      intervalHours: _themeSettings.bgGradeCheckHours,
+      username: _username,
+      password: _password,
     );
+    await _syncEffectiveOutputs();
     notifyListeners();
   }
 
@@ -430,8 +526,8 @@ class AppController extends ChangeNotifier {
         xnm: xnm,
         xqm: xqm,
       );
-      final customCourses = _courses.where((c) => c.isCustom).toList();
-      _courses = [...newCourses, ...customCourses];
+      final customCourses = _rawCourses.where((c) => c.isCustom).toList();
+      _rawCourses = [...newCourses, ...customCourses];
       _practiceCourses = newPractices;
       _profile = StudentProfile(
         studentId: _profile.studentId,
@@ -445,9 +541,9 @@ class AppController extends ChangeNotifier {
         lastSyncTime: DateTime.now(),
       );
       await storage.saveProfile(_profile);
-      await storage.saveCourses(_courses);
+      await storage.saveCourses(_rawCourses);
       await storage.savePracticeCourses(_practiceCourses);
-      await _syncWidget();
+      await _syncEffectiveOutputs();
     } finally {
       _isSyncing = false;
       _syncMessage = '';
@@ -456,16 +552,236 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> addCustomCourse(CourseItem course) async {
-    _courses = [..._courses, course];
-    await storage.saveCourses(_courses);
-    await _syncWidget();
+    _rawCourses = [..._rawCourses, course];
+    await storage.saveCourses(_rawCourses);
+    await _syncEffectiveOutputs();
     notifyListeners();
   }
 
   Future<void> removeCourse(String id) async {
-    _courses = _courses.where((c) => c.id != id).toList();
-    await storage.saveCourses(_courses);
-    await _syncWidget();
+    _rawCourses = _rawCourses.where((c) => c.id != id).toList();
+    await storage.saveCourses(_rawCourses);
+    await _syncEffectiveOutputs();
+    notifyListeners();
+  }
+
+  /// 查找一条有效课程背后的原始课程（若该课程本身由调课生成，自动回溯原始源课程）
+  CourseItem _resolveSourceCourse(CourseItem effectiveCourse) {
+    if (effectiveCourse.isLocallyAdjusted) {
+      final adj = _courseAdjustments.where(
+        (a) => a.id == effectiveCourse.adjustmentId,
+      );
+      if (adj.isNotEmpty) {
+        final origId = adj.first.sourceCourseId;
+        final found = _rawCourses.where((c) => c.id == origId);
+        if (found.isNotEmpty) return found.first;
+      }
+    }
+    return effectiveCourse;
+  }
+
+  /// 应用单条本地调课/补课/停课记录，返回新记录 ID（可用于快捷撤销）
+  Future<String> applyCourseAdjustment({
+    required CourseItem course,
+    required CourseAdjustmentType type,
+    required int originWeek,
+    required int targetWeek,
+    required int targetWeekday,
+    required int targetStartPeriod,
+    required int targetEndPeriod,
+    String targetRoom = '',
+  }) async {
+    final source = _resolveSourceCourse(course);
+    final updated = List<CourseAdjustment>.from(_courseAdjustments);
+
+    // 若拖动的是已经调过一次的课程且为单次移动/停课，替换该条旧调整避免重叠套娃
+    if (course.isLocallyAdjusted &&
+        (type == CourseAdjustmentType.moveOnce ||
+            type == CourseAdjustmentType.cancelOnce)) {
+      updated.removeWhere((a) => a.id == course.adjustmentId);
+    }
+
+    final id = 'adj_${DateTime.now().microsecondsSinceEpoch}';
+    final adj = CourseAdjustment(
+      id: id,
+      semesterKey: currentSemesterKey,
+      sourceCourseId: source.id,
+      courseFingerprint: source.stableFingerprint,
+      courseName: source.name,
+      type: type,
+      originWeek: originWeek,
+      originWeekday: course.weekday,
+      originStartPeriod: course.startPeriod,
+      originEndPeriod: course.endPeriod,
+      originRoom: course.room,
+      targetWeek: targetWeek,
+      targetWeekday: targetWeekday,
+      targetStartPeriod: targetStartPeriod,
+      targetEndPeriod: targetEndPeriod,
+      targetRoom: targetRoom.trim(),
+      createdAtMs: DateTime.now().millisecondsSinceEpoch,
+    );
+    updated.add(adj);
+    _courseAdjustments = updated;
+    await storage.saveCourseAdjustments(_courseAdjustments);
+    await _syncEffectiveOutputs();
+    notifyListeners();
+    return id;
+  }
+
+  /// 交换两门课程本次（单周）的上课时间，返回成对 groupId 便于一键撤销
+  Future<String> swapTwoCoursesOnce({
+    required CourseItem first,
+    required CourseItem second,
+    required int firstWeek,
+    required int secondWeek,
+    String firstNewRoom = '',
+    String secondNewRoom = '',
+  }) async {
+    final srcA = _resolveSourceCourse(first);
+    final srcB = _resolveSourceCourse(second);
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    final groupId = 'swap_${DateTime.now().microsecondsSinceEpoch}';
+
+    final updated = List<CourseAdjustment>.from(_courseAdjustments);
+    if (first.isLocallyAdjusted) {
+      updated.removeWhere((a) => a.id == first.adjustmentId);
+    }
+    if (second.isLocallyAdjusted) {
+      updated.removeWhere((a) => a.id == second.adjustmentId);
+    }
+
+    updated.add(
+      CourseAdjustment(
+        id: '${groupId}_a',
+        groupId: groupId,
+        semesterKey: currentSemesterKey,
+        sourceCourseId: srcA.id,
+        courseFingerprint: srcA.stableFingerprint,
+        courseName: srcA.name,
+        type: CourseAdjustmentType.moveOnce,
+        originWeek: firstWeek,
+        originWeekday: first.weekday,
+        originStartPeriod: first.startPeriod,
+        originEndPeriod: first.endPeriod,
+        originRoom: first.room,
+        targetWeek: secondWeek,
+        targetWeekday: second.weekday,
+        targetStartPeriod: second.startPeriod,
+        targetEndPeriod: second.endPeriod,
+        targetRoom: firstNewRoom.trim(),
+        createdAtMs: nowMs,
+      ),
+    );
+    updated.add(
+      CourseAdjustment(
+        id: '${groupId}_b',
+        groupId: groupId,
+        semesterKey: currentSemesterKey,
+        sourceCourseId: srcB.id,
+        courseFingerprint: srcB.stableFingerprint,
+        courseName: srcB.name,
+        type: CourseAdjustmentType.moveOnce,
+        originWeek: secondWeek,
+        originWeekday: second.weekday,
+        originStartPeriod: second.startPeriod,
+        originEndPeriod: second.endPeriod,
+        originRoom: second.room,
+        targetWeek: firstWeek,
+        targetWeekday: first.weekday,
+        targetStartPeriod: first.startPeriod,
+        targetEndPeriod: first.endPeriod,
+        targetRoom: secondNewRoom.trim(),
+        createdAtMs: nowMs + 1,
+      ),
+    );
+
+    _courseAdjustments = updated;
+    await storage.saveCourseAdjustments(_courseAdjustments);
+    await _syncEffectiveOutputs();
+    notifyListeners();
+    return groupId;
+  }
+
+  /// 撤销/恢复单条或成对交换的调课记录
+  Future<void> revertAdjustment(String idOrGroupId) async {
+    final target = _courseAdjustments.where(
+      (a) => a.id == idOrGroupId || a.groupId == idOrGroupId,
+    );
+    if (target.isEmpty) return;
+    final groupIds = target
+        .map((a) => a.groupId)
+        .where((g) => g.isNotEmpty)
+        .toSet();
+    _courseAdjustments = _courseAdjustments.where((a) {
+      if (a.id == idOrGroupId) return false;
+      if (groupIds.isNotEmpty && groupIds.contains(a.groupId)) return false;
+      return true;
+    }).toList();
+    await storage.saveCourseAdjustments(_courseAdjustments);
+    await _syncEffectiveOutputs();
+    notifyListeners();
+  }
+
+  /// 恢复本学期全部本地调课记录（保留用户自行添加的自定义课程）
+  Future<void> revertAllCurrentSemesterAdjustments() async {
+    _courseAdjustments = _courseAdjustments
+        .where((a) => a.semesterKey != currentSemesterKey)
+        .toList();
+    await storage.saveCourseAdjustments(_courseAdjustments);
+    await _syncEffectiveOutputs();
+    notifyListeners();
+  }
+
+  CourseAdjustment? findAdjustmentById(String? id) {
+    if (id == null || id.isEmpty) return null;
+    for (final a in _courseAdjustments) {
+      if (a.id == id) return a;
+    }
+    return null;
+  }
+
+  /// 荣誉与证书证明图片持久化至 App 沙盒目录
+  Future<String> copyAchievementImageToSandbox(String pickedPath) async {
+    final docDir = await getApplicationDocumentsDirectory();
+    final achDir = Directory('${docDir.path}/achievements');
+    if (!achDir.existsSync()) {
+      await achDir.create(recursive: true);
+    }
+    final ext = pickedPath.contains('.')
+        ? pickedPath.substring(pickedPath.lastIndexOf('.'))
+        : '.jpg';
+    final targetPath =
+        '${achDir.path}/cert_${DateTime.now().microsecondsSinceEpoch}$ext';
+    await File(pickedPath).copy(targetPath);
+    return targetPath;
+  }
+
+  Future<void> upsertAchievement(AchievementItem item) async {
+    final idx = _achievements.indexWhere((e) => e.id == item.id);
+    final updated = List<AchievementItem>.from(_achievements);
+    if (idx >= 0) {
+      updated[idx] = item;
+    } else {
+      updated.insert(0, item);
+    }
+    _achievements = updated;
+    await storage.saveAchievements(_achievements);
+    notifyListeners();
+  }
+
+  Future<void> deleteAchievement(String id) async {
+    final removed = _achievements.where((e) => e.id == id).toList();
+    _achievements = _achievements.where((e) => e.id != id).toList();
+    await storage.saveAchievements(_achievements);
+    for (final item in removed) {
+      for (final path in item.imagePaths) {
+        try {
+          final f = File(path);
+          if (f.existsSync()) await f.delete();
+        } catch (_) {}
+      }
+    }
     notifyListeners();
   }
 
@@ -512,7 +828,7 @@ class AppController extends ChangeNotifier {
     );
     _selectedWeek = _profile.computeCurrentWeek(DateTime.now());
     await storage.saveProfile(_profile);
-    await _syncWidget();
+    await _syncEffectiveOutputs();
     notifyListeners();
   }
 
@@ -527,6 +843,20 @@ class AppController extends ChangeNotifier {
         !next.mutedRemindCourseIds.containsAll(
           _themeSettings.mutedRemindCourseIds,
         );
+    final lockscreenChanged =
+        next.lockscreenCardEnabled != _themeSettings.lockscreenCardEnabled ||
+        next.lockscreenLeadMinutes != _themeSettings.lockscreenLeadMinutes ||
+        next.lockscreenShowNextCourse !=
+            _themeSettings.lockscreenShowNextCourse ||
+        next.lockscreenShowProgress != _themeSettings.lockscreenShowProgress ||
+        next.lockscreenShowDayEnd != _themeSettings.lockscreenShowDayEnd ||
+        next.lockscreenPrivacyMode != _themeSettings.lockscreenPrivacyMode ||
+        next.presetKey != _themeSettings.presetKey ||
+        next.customSeedValue != _themeSettings.customSeedValue ||
+        next.themeMode != _themeSettings.themeMode;
+    final bgGradeChanged =
+        next.notifyNewGrades != _themeSettings.notifyNewGrades ||
+        next.bgGradeCheckHours != _themeSettings.bgGradeCheckHours;
     final iconChanged = next.launcherIconKey != _themeSettings.launcherIconKey;
     final dailyCardChanged =
         next.dailyCardMode != _themeSettings.dailyCardMode ||
@@ -557,19 +887,38 @@ class AppController extends ChangeNotifier {
       await notifyWidget.rescheduleAcademicReminders(
         settings: _themeSettings,
         profile: _profile,
-        courses: _courses,
+        courses: _effectiveCourses,
         periods: _periods,
         exams: _exams,
+        adjustedToOriginCourseId: _buildAdjustedToOriginIdMap(),
+      );
+    }
+    if (lockscreenChanged) {
+      await notifyWidget.syncLockscreenCard(
+        settings: _themeSettings,
+        isDark: effectiveDarkMode,
+      );
+    }
+    if (bgGradeChanged) {
+      await notifyWidget.syncBackgroundGradeChecker(
+        enabled: hasCredentials && _themeSettings.notifyNewGrades,
+        intervalHours: _themeSettings.bgGradeCheckHours,
+        username: _username,
+        password: _password,
       );
     }
     notifyListeners();
   }
 
-  /// 从桌面小组件勾选完成后回到前台时同步刷新内存待办列表
+  /// 从桌面小组件或原生后台查分完成后回到前台时同步刷新磁盘数据
   Future<void> reloadMemosFromDisk() async {
     await storage.prefs.reload();
     _memos = storage.loadMemos();
     _countdowns = storage.loadCountdowns();
+    final diskGrades = storage.loadGrades();
+    if (diskGrades.length > _grades.length) {
+      _grades = diskGrades;
+    }
     notifyListeners();
   }
 
@@ -714,9 +1063,14 @@ class AppController extends ChangeNotifier {
     await syncEngine.logoutCookies();
     await storage.clearCredentials();
     _password = '';
+    await notifyWidget.syncBackgroundGradeChecker(
+      enabled: false,
+      intervalHours: 0,
+    );
     if (clearCache) {
       await storage.clearAllAcademicCache();
-      _courses = const [];
+      _rawCourses = const [];
+      _effectiveCourses = const [];
       _practiceCourses = const [];
       _exams = const [];
       _grades = const [];

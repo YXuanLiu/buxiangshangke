@@ -53,6 +53,9 @@ class BuxiangshangkeApp extends StatelessWidget {
       builder: (context, _) {
         final settings = controller.themeSettings;
         final seed = settings.effectiveSeedColor;
+        controller.updatePlatformBrightness(
+          MediaQuery.platformBrightnessOf(context),
+        );
 
         return MaterialApp(
           title: '不想上课',

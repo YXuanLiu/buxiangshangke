@@ -1,12 +1,26 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../models/models.dart';
 import '../state/app_controller.dart';
 import '../theme/app_theme.dart';
 import '../utils/export_share_helper.dart';
 import '../utils/room_shortener.dart';
 import '../widgets/course_detail_sheet.dart';
+import '../widgets/course_reschedule_sheets.dart';
 import '../widgets/dynamic_background.dart';
+import '../widgets/glass_modal.dart';
 import 'partner_schedule_screen.dart';
+
+class _DragCoursePayload {
+  final CourseItem course;
+  final int originWeek;
+
+  const _DragCoursePayload({
+    required this.course,
+    required this.originWeek,
+  });
+}
 
 class ScheduleScreen extends StatefulWidget {
   final AppController controller;
@@ -22,6 +36,16 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
   final Map<int, GlobalKey> _repaintKeys = {};
   bool _showWeekRibbon = false;
 
+  // 拖拽调课实时状态（仅在拖拽期间生效，平时零开销）
+  _DragCoursePayload? _dragging;
+  int? _hoverWeekday;
+  int? _hoverStartPeriod;
+  bool _hoverConflict = false;
+  bool _hoverOverflow = false;
+  bool _hoverCancelZone = false;
+  Timer? _edgeFlipTimer;
+  int _edgeFlipDir = 0; // -1 上一周, 1 下一周, 0 无
+
   @override
   void initState() {
     super.initState();
@@ -32,8 +56,67 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
 
   @override
   void dispose() {
+    _edgeFlipTimer?.cancel();
     _pageController.dispose();
     super.dispose();
+  }
+
+  void _clearEdgeFlip() {
+    _edgeFlipTimer?.cancel();
+    _edgeFlipTimer = null;
+    _edgeFlipDir = 0;
+  }
+
+  void _updateEdgeFlip(double globalX, double screenWidth) {
+    final totalWeeks = widget.controller.profile.totalWeeks;
+    final selWeek = widget.controller.selectedWeek;
+    int dir = 0;
+    if (globalX < 34 && selWeek > 1) {
+      dir = -1;
+    } else if (globalX > screenWidth - 34 && selWeek < totalWeeks) {
+      dir = 1;
+    }
+    if (dir == _edgeFlipDir) return;
+    _clearEdgeFlip();
+    if (dir == 0) return;
+    _edgeFlipDir = dir;
+    _edgeFlipTimer = Timer(const Duration(milliseconds: 650), () {
+      if (!mounted || _dragging == null) return;
+      final nextWeek = (widget.controller.selectedWeek + dir).clamp(
+        1,
+        widget.controller.profile.totalWeeks,
+      );
+      if (nextWeek != widget.controller.selectedWeek) {
+        HapticFeedback.selectionClick();
+        _jumpToWeek(nextWeek);
+      }
+      _clearEdgeFlip();
+    });
+  }
+
+  void _onDragStart(_DragCoursePayload payload) {
+    HapticFeedback.mediumImpact();
+    setState(() {
+      _dragging = payload;
+      _hoverWeekday = payload.course.weekday;
+      _hoverStartPeriod = payload.course.startPeriod;
+      _hoverConflict = false;
+      _hoverOverflow = false;
+      _hoverCancelZone = false;
+    });
+  }
+
+  void _onDragEndReset() {
+    _clearEdgeFlip();
+    if (!mounted) return;
+    setState(() {
+      _dragging = null;
+      _hoverWeekday = null;
+      _hoverStartPeriod = null;
+      _hoverConflict = false;
+      _hoverOverflow = false;
+      _hoverCancelZone = false;
+    });
   }
 
   GlobalKey _keyForWeek(int week) =>
@@ -210,16 +293,18 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
       try {
         await widget.controller.switchSemester(chosen.$1, chosen.$2);
         if (context.mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('学期课表切换完成')),
+          showGlassToast(
+            context,
+            '学期课表切换完成',
+            icon: Icons.check_circle_outline_rounded,
           );
         }
       } catch (e) {
         if (context.mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(e.toString().replaceFirst('Exception: ', '')),
-            ),
+          showGlassToast(
+            context,
+            e.toString().replaceFirst('Exception: ', ''),
+            icon: Icons.error_outline_rounded,
           );
         }
       }
@@ -231,6 +316,12 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
       switch (action) {
         case 'partner_menu':
           await _showPartnerSwitcher(context);
+          break;
+        case 'adjustments':
+          await showAdjustmentHistorySheet(
+            context: context,
+            controller: widget.controller,
+          );
           break;
         case 'export_img':
           final w = widget.controller.selectedWeek;
@@ -253,8 +344,10 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))),
+        showGlassToast(
+          context,
+          e.toString().replaceFirst('Exception: ', ''),
+          icon: Icons.error_outline_rounded,
         );
       }
     }
@@ -415,6 +508,25 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                     ),
                   ),
                   PopupMenuItem(
+                    value: 'adjustments',
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.history_toggle_off_rounded,
+                          size: 19,
+                          color: scheme.primary,
+                        ),
+                        const SizedBox(width: 10),
+                        Text(
+                          widget.controller.currentSemesterAdjustments.isEmpty
+                              ? '本学期调课记录'
+                              : '本学期调课记录 (${widget.controller.currentSemesterAdjustments.length})',
+                          style: const TextStyle(fontSize: 13.5),
+                        ),
+                      ],
+                    ),
+                  ),
+                  PopupMenuItem(
                     value: 'export_img',
                     child: Row(
                       children: [
@@ -501,25 +613,272 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
         ),
 
         Expanded(
-          child: PageView.builder(
-            controller: _pageController,
-            itemCount: totalWeeks,
-            onPageChanged: (idx) => widget.controller.selectWeek(idx + 1),
-            itemBuilder: (ctx, pageIdx) {
-              final weekNum = pageIdx + 1;
-              return _SingleWeekTimetableView(
-                weekNumber: weekNum,
-                controller: widget.controller,
-                cardOpacity: cardAlpha,
-                repaintKey: _keyForWeek(weekNum),
-                sourceCourses: viewingPartner
-                    ? activePartner.courses
-                    : widget.controller.courses,
-              );
-            },
+          child: Stack(
+            children: [
+              PageView.builder(
+                controller: _pageController,
+                physics: _dragging != null
+                    ? const NeverScrollableScrollPhysics()
+                    : null,
+                itemCount: totalWeeks,
+                onPageChanged: (idx) => widget.controller.selectWeek(idx + 1),
+                itemBuilder: (ctx, pageIdx) {
+                  final weekNum = pageIdx + 1;
+                  return _SingleWeekTimetableView(
+                    weekNumber: weekNum,
+                    controller: widget.controller,
+                    cardOpacity: cardAlpha,
+                    repaintKey: _keyForWeek(weekNum),
+                    sourceCourses: viewingPartner
+                        ? activePartner.courses
+                        : widget.controller.courses,
+                    canDrag: !viewingPartner && settings.enableDragReschedule,
+                    draggingPayload: _dragging,
+                    hoverWeekday: weekNum == selWeek ? _hoverWeekday : null,
+                    hoverStartPeriod:
+                        weekNum == selWeek ? _hoverStartPeriod : null,
+                    hoverConflict: _hoverConflict,
+                    hoverOverflow: _hoverOverflow,
+                    onDragStart: _onDragStart,
+                    onDragEnd: _onDragEndReset,
+                    onDragHover: (
+                      weekday,
+                      startPeriod,
+                      hasConflict,
+                      overflow,
+                      globalX,
+                    ) {
+                      _updateEdgeFlip(
+                        globalX,
+                        MediaQuery.of(context).size.width,
+                      );
+                      if (_hoverWeekday != weekday ||
+                          _hoverStartPeriod != startPeriod ||
+                          _hoverConflict != hasConflict ||
+                          _hoverOverflow != overflow) {
+                        setState(() {
+                          _hoverWeekday = weekday;
+                          _hoverStartPeriod = startPeriod;
+                          _hoverConflict = hasConflict;
+                          _hoverOverflow = overflow;
+                        });
+                      }
+                    },
+                    onDropCourse: (payload, targetWeek, weekday, startPeriod,
+                        overflow) {
+                      _onDragEndReset();
+                      if (overflow) {
+                        showGlassToast(
+                          context,
+                          '该课程共 ${payload.course.span} 节，超出当天可用节次范围',
+                          icon: Icons.warning_amber_rounded,
+                        );
+                        return;
+                      }
+                      if (targetWeek == payload.originWeek &&
+                          weekday == payload.course.weekday &&
+                          startPeriod == payload.course.startPeriod) {
+                        return;
+                      }
+                      showRescheduleConfirmSheet(
+                        context: context,
+                        controller: widget.controller,
+                        course: payload.course,
+                        originWeek: payload.originWeek,
+                        initialTargetWeek: targetWeek,
+                        initialTargetWeekday: weekday,
+                        initialTargetStartPeriod: startPeriod,
+                      );
+                    },
+                  );
+                },
+              ),
+
+              // 拖拽过程中的顶部实时位置提示胶囊（不遮挡目标网格，读真实作息时间）
+              if (_dragging != null &&
+                  _hoverWeekday != null &&
+                  _hoverStartPeriod != null)
+                Positioned(
+                  top: 4,
+                  left: 16,
+                  right: 16,
+                  child: IgnorePointer(
+                    child: Center(
+                      child: _DragPositionPill(
+                        controller: widget.controller,
+                        weekNumber: selWeek,
+                        weekday: _hoverWeekday!,
+                        startPeriod: _hoverStartPeriod!,
+                        span: _dragging!.course.span,
+                        hasConflict: _hoverConflict,
+                        overflow: _hoverOverflow,
+                      ),
+                    ),
+                  ),
+                ),
+
+              // 拖拽时底部自然浮现的「本次停课」投放胶囊
+              if (_dragging != null)
+                Positioned(
+                  left: 36,
+                  right: 36,
+                  bottom: 92,
+                  child: DragTarget<_DragCoursePayload>(
+                    onWillAcceptWithDetails: (_) {
+                      if (!_hoverCancelZone) {
+                        HapticFeedback.lightImpact();
+                        setState(() => _hoverCancelZone = true);
+                      }
+                      return true;
+                    },
+                    onLeave: (_) {
+                      if (_hoverCancelZone) {
+                        setState(() => _hoverCancelZone = false);
+                      }
+                    },
+                    onAcceptWithDetails: (details) {
+                      final p = details.data;
+                      _onDragEndReset();
+                      showCancelOnceConfirmSheet(
+                        context: context,
+                        controller: widget.controller,
+                        course: p.course,
+                        weekNumber: p.originWeek,
+                      );
+                    },
+                    builder: (ctx, _, _) {
+                      return AnimatedContainer(
+                        duration: const Duration(milliseconds: 180),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 11,
+                        ),
+                        decoration: BoxDecoration(
+                          color: _hoverCancelZone
+                              ? scheme.errorContainer.withValues(alpha: 0.94)
+                              : scheme.surface.withValues(alpha: 0.92),
+                          borderRadius: BorderRadius.circular(20),
+                          border: Border.all(
+                            color: _hoverCancelZone
+                                ? scheme.error
+                                : scheme.outlineVariant,
+                            width: _hoverCancelZone ? 1.6 : 1.0,
+                          ),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.16),
+                              blurRadius: 16,
+                              offset: const Offset(0, 4),
+                            ),
+                          ],
+                        ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.event_busy_rounded,
+                              size: 18,
+                              color: _hoverCancelZone
+                                  ? scheme.error
+                                  : scheme.onSurfaceVariant,
+                            ),
+                            const SizedBox(width: 8),
+                            Text(
+                              _hoverCancelZone ? '松手将本次设为停课' : '拖到此处 · 本次停课',
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w800,
+                                color: _hoverCancelZone
+                                    ? scheme.error
+                                    : scheme.onSurface,
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+                ),
+            ],
           ),
         ),
       ],
+    );
+  }
+}
+
+class _DragPositionPill extends StatelessWidget {
+  final AppController controller;
+  final int weekNumber;
+  final int weekday;
+  final int startPeriod;
+  final int span;
+  final bool hasConflict;
+  final bool overflow;
+
+  const _DragPositionPill({
+    required this.controller,
+    required this.weekNumber,
+    required this.weekday,
+    required this.startPeriod,
+    required this.span,
+    required this.hasConflict,
+    required this.overflow,
+  });
+
+  static const _days = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final endPeriod = (startPeriod + span - 1).clamp(startPeriod, 11);
+    final startStr = controller.periodOf(startPeriod).start;
+    final endStr = controller.periodOf(endPeriod).end;
+
+    final Color accent = overflow
+        ? scheme.error
+        : (hasConflict ? scheme.tertiary : scheme.primary);
+
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 140),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+      decoration: BoxDecoration(
+        color: scheme.surface.withValues(alpha: 0.94),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: accent.withValues(alpha: 0.65), width: 1.3),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.14),
+            blurRadius: 12,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            overflow
+                ? '超出当日可用节次（最多至第11节）'
+                : '第$weekNumber周 · ${_days[(weekday - 1).clamp(0, 6)]} 第$startPeriod-$endPeriod节${hasConflict ? '（已有课程）' : ''}',
+            style: TextStyle(
+              fontSize: 12.2,
+              fontWeight: FontWeight.w800,
+              color: accent,
+            ),
+          ),
+          if (!overflow)
+            Text(
+              '$startStr — $endStr',
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+        ],
+      ),
     );
   }
 }
@@ -530,6 +889,28 @@ class _SingleWeekTimetableView extends StatelessWidget {
   final double cardOpacity;
   final GlobalKey repaintKey;
   final List<CourseItem> sourceCourses;
+  final bool canDrag;
+  final _DragCoursePayload? draggingPayload;
+  final int? hoverWeekday;
+  final int? hoverStartPeriod;
+  final bool hoverConflict;
+  final bool hoverOverflow;
+  final ValueChanged<_DragCoursePayload> onDragStart;
+  final VoidCallback onDragEnd;
+  final void Function(
+    int weekday,
+    int startPeriod,
+    bool hasConflict,
+    bool overflow,
+    double globalX,
+  ) onDragHover;
+  final void Function(
+    _DragCoursePayload payload,
+    int targetWeek,
+    int weekday,
+    int startPeriod,
+    bool overflow,
+  ) onDropCourse;
 
   const _SingleWeekTimetableView({
     required this.weekNumber,
@@ -537,6 +918,16 @@ class _SingleWeekTimetableView extends StatelessWidget {
     required this.cardOpacity,
     required this.repaintKey,
     required this.sourceCourses,
+    required this.canDrag,
+    required this.draggingPayload,
+    required this.hoverWeekday,
+    required this.hoverStartPeriod,
+    required this.hoverConflict,
+    required this.hoverOverflow,
+    required this.onDragStart,
+    required this.onDragEnd,
+    required this.onDragHover,
+    required this.onDropCourse,
   });
 
   static const double _rowHeight = 60.0;
@@ -642,78 +1033,198 @@ class _SingleWeekTimetableView extends StatelessWidget {
                       const maxPeriods = 11;
                       final totalHeight = _rowHeight * maxPeriods;
 
-                      return SizedBox(
-                        height: totalHeight,
-                        child: Stack(
-                          children: [
-                            Column(
-                              children: List.generate(maxPeriods, (idx) {
-                                final pNum = idx + 1;
-                                final pt = controller.periodOf(pNum);
-                                return Container(
-                                  height: _rowHeight,
-                                  decoration: BoxDecoration(
-                                    border: Border(
-                                      bottom: BorderSide(
-                                        color: scheme.outlineVariant.withValues(
-                                          alpha: (pNum == 4 || pNum == 8)
-                                              ? 0.45
-                                              : 0.16,
+                      return DragTarget<_DragCoursePayload>(
+                        onWillAcceptWithDetails: (_) => true,
+                        onMove: (details) {
+                          final box =
+                              repaintKey.currentContext?.findRenderObject()
+                                  as RenderBox?;
+                          if (box == null) return;
+                          final local = box.globalToLocal(details.offset);
+                          final col = ((local.dx - _timeColWidth) / dayColWidth)
+                              .floor()
+                              .clamp(0, 6);
+                          final weekday = col + 1;
+                          final rawStart = (local.dy / _rowHeight).round() + 1;
+                          final span = details.data.course.span;
+                          final clampedStart = rawStart.clamp(1, maxPeriods);
+                          final overflow = (clampedStart + span - 1) > maxPeriods;
+                          final effEnd =
+                              (clampedStart + span - 1).clamp(clampedStart, maxPeriods);
+                          final hasConflict = sourceCourses.any((c) {
+                            if (c.id == details.data.course.id &&
+                                weekNumber == details.data.originWeek) {
+                              return false;
+                            }
+                            if (!c.isInWeek(weekNumber)) return false;
+                            if (c.weekday != weekday) return false;
+                            return !(c.endPeriod < clampedStart ||
+                                c.startPeriod > effEnd);
+                          });
+                          onDragHover(
+                            weekday,
+                            clampedStart,
+                            hasConflict,
+                            overflow,
+                            details.offset.dx + (dayColWidth * 0.5),
+                          );
+                        },
+                        onAcceptWithDetails: (details) {
+                          final box =
+                              repaintKey.currentContext?.findRenderObject()
+                                  as RenderBox?;
+                          int weekday = hoverWeekday ?? details.data.course.weekday;
+                          int startP =
+                              hoverStartPeriod ?? details.data.course.startPeriod;
+                          bool overflow = hoverOverflow;
+                          if (box != null) {
+                            final local = box.globalToLocal(details.offset);
+                            weekday =
+                                ((local.dx - _timeColWidth) / dayColWidth)
+                                    .floor()
+                                    .clamp(0, 6) +
+                                1;
+                            startP =
+                                (local.dy / _rowHeight).round().clamp(0, maxPeriods - 1) +
+                                1;
+                            overflow =
+                                (startP + details.data.course.span - 1) > maxPeriods;
+                          }
+                          onDropCourse(
+                            details.data,
+                            weekNumber,
+                            weekday,
+                            startP,
+                            overflow,
+                          );
+                        },
+                        builder: (ctx, _, _) {
+                          return SizedBox(
+                            height: totalHeight,
+                            child: Stack(
+                              children: [
+                                Column(
+                                  children: List.generate(maxPeriods, (idx) {
+                                    final pNum = idx + 1;
+                                    final pt = controller.periodOf(pNum);
+                                    return Container(
+                                      height: _rowHeight,
+                                      decoration: BoxDecoration(
+                                        border: Border(
+                                          bottom: BorderSide(
+                                            color: scheme.outlineVariant
+                                                .withValues(
+                                              alpha: (pNum == 4 || pNum == 8)
+                                                  ? 0.45
+                                                  : 0.16,
+                                            ),
+                                            width: (pNum == 4 || pNum == 8)
+                                                ? 1.1
+                                                : 0.5,
+                                          ),
                                         ),
-                                        width: (pNum == 4 || pNum == 8)
-                                            ? 1.1
-                                            : 0.5,
+                                      ),
+                                      child: Row(
+                                        children: [
+                                          SizedBox(
+                                            width: _timeColWidth,
+                                            child: Column(
+                                              mainAxisAlignment:
+                                                  MainAxisAlignment.center,
+                                              children: [
+                                                Text(
+                                                  '$pNum',
+                                                  style: TextStyle(
+                                                    fontSize: 12,
+                                                    fontWeight: FontWeight.w800,
+                                                    color: scheme.onSurface,
+                                                  ),
+                                                ),
+                                                Text(
+                                                  pt.start,
+                                                  style: TextStyle(
+                                                    fontSize: 9.0,
+                                                    color:
+                                                        scheme.onSurfaceVariant,
+                                                  ),
+                                                ),
+                                                Text(
+                                                  pt.end,
+                                                  style: TextStyle(
+                                                    fontSize: 8.6,
+                                                    color: scheme
+                                                        .onSurfaceVariant
+                                                        .withValues(alpha: 0.7),
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                          const Expanded(child: SizedBox()),
+                                        ],
+                                      ),
+                                    );
+                                  }),
+                                ),
+
+                                // 拖拽悬停时的柔和目标槽位高亮框
+                                if (draggingPayload != null &&
+                                    hoverWeekday != null &&
+                                    hoverStartPeriod != null)
+                                  AnimatedPositioned(
+                                    duration: const Duration(milliseconds: 140),
+                                    curve: Curves.easeOutCubic,
+                                    left: _timeColWidth +
+                                        (hoverWeekday! - 1) * dayColWidth +
+                                        1.5,
+                                    top: (hoverStartPeriod! - 1) * _rowHeight +
+                                        2,
+                                    width: dayColWidth - 3,
+                                    height: (draggingPayload!.course.span
+                                                .clamp(
+                                                  1,
+                                                  (maxPeriods -
+                                                          hoverStartPeriod! +
+                                                          1)
+                                                      .clamp(1, maxPeriods),
+                                                )) *
+                                            _rowHeight -
+                                        4,
+                                    child: IgnorePointer(
+                                      child: Container(
+                                        decoration: BoxDecoration(
+                                          color: (hoverOverflow
+                                                  ? scheme.error
+                                                  : (hoverConflict
+                                                      ? scheme.tertiary
+                                                      : scheme.primary))
+                                              .withValues(alpha: 0.18),
+                                          borderRadius:
+                                              BorderRadius.circular(11),
+                                          border: Border.all(
+                                            color: (hoverOverflow
+                                                    ? scheme.error
+                                                    : (hoverConflict
+                                                        ? scheme.tertiary
+                                                        : scheme.primary))
+                                                .withValues(alpha: 0.78),
+                                            width: 1.6,
+                                          ),
+                                        ),
                                       ),
                                     ),
                                   ),
-                                  child: Row(
-                                    children: [
-                                      SizedBox(
-                                        width: _timeColWidth,
-                                        child: Column(
-                                          mainAxisAlignment:
-                                              MainAxisAlignment.center,
-                                          children: [
-                                            Text(
-                                              '$pNum',
-                                              style: TextStyle(
-                                                fontSize: 12,
-                                                fontWeight: FontWeight.w800,
-                                                color: scheme.onSurface,
-                                              ),
-                                            ),
-                                            Text(
-                                              pt.start,
-                                              style: TextStyle(
-                                                fontSize: 9.0,
-                                                color: scheme.onSurfaceVariant,
-                                              ),
-                                            ),
-                                            Text(
-                                              pt.end,
-                                              style: TextStyle(
-                                                fontSize: 8.6,
-                                                color: scheme.onSurfaceVariant
-                                                    .withValues(alpha: 0.7),
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                      const Expanded(child: SizedBox()),
-                                    ],
-                                  ),
-                                );
-                              }),
+
+                                ..._buildCourseBlocks(
+                                  context: context,
+                                  dayColWidth: dayColWidth,
+                                  brightness: brightness,
+                                  showNonCurrent: showNonCurrent,
+                                ),
+                              ],
                             ),
-                            ..._buildCourseBlocks(
-                              context: context,
-                              dayColWidth: dayColWidth,
-                              brightness: brightness,
-                              showNonCurrent: showNonCurrent,
-                            ),
-                          ],
-                        ),
+                          );
+                        },
                       );
                     },
                   ),
@@ -853,6 +1364,8 @@ class _SingleWeekTimetableView extends StatelessWidget {
                 context: context,
                 course: c,
                 controller: controller,
+                activeWeek: weekNumber,
+                readOnly: !canDrag && controller.viewingPartnerInSchedule,
               ),
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 3.5, vertical: 4),
@@ -897,7 +1410,7 @@ class _SingleWeekTimetableView extends StatelessWidget {
       }
     }
 
-    // 精简版课表小方块：仅展示【课程名称 + 智能精简地点】，自适应字号保证完整清晰不截断
+    // 精简版课表小方块：仅展示【课程名称 + 智能精简地点】，支持长按拖拽临时调课
     for (final c in activeCourses) {
       final glass = AppThemes.courseGlassStyle(
         courseName: c.name,
@@ -906,26 +1419,33 @@ class _SingleWeekTimetableView extends StatelessWidget {
       );
       final shortRoom = RoomShortener.shorten(c.room);
       final double nameFontSize = c.name.length >= 8 ? 9.6 : 10.4;
+      final blockWidth = dayColWidth - 3;
+      final blockHeight = c.span * _rowHeight - 4;
 
-      widgets.add(
-        Positioned(
-          left: _timeColWidth + (c.weekday - 1) * dayColWidth + 1.5,
-          top: (c.startPeriod - 1) * _rowHeight + 2,
-          width: dayColWidth - 3,
-          height: c.span * _rowHeight - 4,
-          child: GestureDetector(
-            onTap: () => showCourseDetailSheet(
-              context: context,
-              course: c,
-              controller: controller,
+      Widget buildCardVisual({bool elevated = false}) {
+        return Container(
+          width: blockWidth,
+          height: blockHeight,
+          decoration: BoxDecoration(
+            color: glass.background,
+            borderRadius: BorderRadius.circular(11),
+            border: Border.all(
+              color: elevated ? scheme.primary : glass.border,
+              width: elevated ? 1.5 : 1.0,
             ),
-            child: Container(
-              decoration: BoxDecoration(
-                color: glass.background,
-                borderRadius: BorderRadius.circular(11),
-                border: Border.all(color: glass.border, width: 1.0),
-              ),
-              child: Column(
+            boxShadow: elevated
+                ? [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.22),
+                      blurRadius: 16,
+                      offset: const Offset(0, 6),
+                    ),
+                  ]
+                : null,
+          ),
+          child: Stack(
+            children: [
+              Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Container(
@@ -975,8 +1495,72 @@ class _SingleWeekTimetableView extends StatelessWidget {
                   ),
                 ],
               ),
-            ),
+              // 克制的已调课右上角小标识
+              if (c.isLocallyAdjusted)
+                Positioned(
+                  right: 2.5,
+                  top: 6.5,
+                  child: Container(
+                    padding: const EdgeInsets.all(1.5),
+                    decoration: BoxDecoration(
+                      color: glass.accentBar.withValues(alpha: 0.25),
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                    child: Icon(
+                      Icons.swap_horiz_rounded,
+                      size: 9.5,
+                      color: glass.titleColor.withValues(alpha: 0.85),
+                    ),
+                  ),
+                ),
+            ],
           ),
+        );
+      }
+
+      final tapTarget = GestureDetector(
+        onTap: () => showCourseDetailSheet(
+          context: context,
+          course: c,
+          controller: controller,
+          activeWeek: weekNumber,
+          readOnly: controller.viewingPartnerInSchedule,
+        ),
+        child: buildCardVisual(),
+      );
+
+      final Widget tileWidget = canDrag
+          ? LongPressDraggable<_DragCoursePayload>(
+              delay: const Duration(milliseconds: 380),
+              hapticFeedbackOnStart: false,
+              data: _DragCoursePayload(course: c, originWeek: weekNumber),
+              onDragStarted: () => onDragStart(
+                _DragCoursePayload(course: c, originWeek: weekNumber),
+              ),
+              onDraggableCanceled: (_, _) => onDragEnd(),
+              onDragEnd: (_) => onDragEnd(),
+              feedback: Material(
+                color: Colors.transparent,
+                child: Transform.scale(
+                  scale: 1.04,
+                  child: buildCardVisual(elevated: true),
+                ),
+              ),
+              childWhenDragging: Opacity(
+                opacity: 0.26,
+                child: buildCardVisual(),
+              ),
+              child: tapTarget,
+            )
+          : tapTarget;
+
+      widgets.add(
+        Positioned(
+          left: _timeColWidth + (c.weekday - 1) * dayColWidth + 1.5,
+          top: (c.startPeriod - 1) * _rowHeight + 2,
+          width: blockWidth,
+          height: blockHeight,
+          child: tileWidget,
         ),
       );
     }

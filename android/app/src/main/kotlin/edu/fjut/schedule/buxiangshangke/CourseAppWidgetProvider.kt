@@ -165,7 +165,9 @@ class CourseAppWidgetProvider : AppWidgetProvider() {
 
             val todayList = mutableListOf<WidgetCourse>()
             var hasAnyCourseData = false
-            val coursesRaw = prefs.getString("flutter.fjut_courses_v1", null)
+            // 优先读取合并本地调课后的最终有效课表，保证与周课表及锁屏卡片完全一致
+            val coursesRaw = prefs.getString("flutter.fjut_effective_courses_v1", null)
+                ?: prefs.getString("flutter.fjut_courses_v1", null)
             if (!coursesRaw.isNullOrEmpty()) {
                 try {
                     val arr = JSONArray(coursesRaw)

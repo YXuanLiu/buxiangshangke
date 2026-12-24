@@ -88,6 +88,84 @@ class NotificationAndWidgetService {
     } catch (_) {}
   }
 
+  /// 通知 Android 原生刷新或关闭动态锁屏课程卡片（纯原生调度，不唤醒 Flutter 引擎）
+  Future<void> syncLockscreenCard({
+    required ThemeSettings settings,
+    required bool isDark,
+  }) async {
+    try {
+      await _widgetChannel.invokeMethod('syncLockscreenCard', {
+        'enabled': settings.lockscreenCardEnabled,
+        'seedColor': settings.effectiveSeedColor.toARGB32(),
+        'presetKey': settings.presetKey,
+        'themeMode': settings.themeMode.name,
+        'isDark': isDark,
+        'leadMinutes': settings.lockscreenLeadMinutes,
+        'showNextCourse': settings.lockscreenShowNextCourse,
+        'showProgress': settings.lockscreenShowProgress,
+        'showDayEnd': settings.lockscreenShowDayEnd,
+        'privacyMode': settings.lockscreenPrivacyMode,
+      });
+    } catch (_) {}
+  }
+
+  /// 一键发送指定状态的锁屏卡片真实系统测试通知（用于用户真机验收）
+  Future<bool> sendLockscreenPreviewNotification({
+    required String stateKey,
+    required ThemeSettings settings,
+    required bool isDark,
+  }) async {
+    await init();
+    await requestPermissionIfNeeded();
+    try {
+      final res = await _widgetChannel.invokeMethod<bool>(
+        'sendLockscreenPreview',
+        {
+          'state': stateKey,
+          'seedColor': settings.effectiveSeedColor.toARGB32(),
+          'isDark': isDark,
+          'showNextCourse': settings.lockscreenShowNextCourse,
+          'showProgress': settings.lockscreenShowProgress,
+          'privacyMode': settings.lockscreenPrivacyMode,
+        },
+      );
+      return res == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// 跳转系统通知权限设置页（便于引导部分厂商手机开启锁屏显示）
+  Future<void> openSystemNotificationSettings() async {
+    try {
+      await _widgetChannel.invokeMethod('openNotificationSettings');
+    } catch (_) {}
+  }
+
+  /// 配置 Android 原生 WorkManager 后台定时静默查分任务
+  Future<void> syncBackgroundGradeChecker({
+    required bool enabled,
+    required int intervalHours,
+    String? username,
+    String? password,
+  }) async {
+    try {
+      await _widgetChannel.invokeMethod('syncBgGradeCheck', {
+        'enabled': enabled && intervalHours > 0,
+        'intervalHours': intervalHours.clamp(4, 24),
+        'username': username ?? '',
+        'password': password ?? '',
+      });
+    } catch (_) {}
+  }
+
+  /// 将最新有效 WebView Cookie 快照同步给原生后台查分 Worker
+  Future<void> syncWebViewCookiesForBgCheck() async {
+    try {
+      await _widgetChannel.invokeMethod('syncWebViewCookies');
+    } catch (_) {}
+  }
+
   /// 动态切换安卓桌面应用图标
   Future<void> switchLauncherIcon(String iconKey) async {
     try {
@@ -171,15 +249,23 @@ class NotificationAndWidgetService {
   }
 
   /// 根据精细化规则重排未来 7 天内的课前提醒与考前一天提醒
+  /// 注意：按 ID 段精准取消，绝不误删独立的原生动态锁屏课程卡片通知（ID=7701）
   Future<void> rescheduleAcademicReminders({
     required ThemeSettings settings,
     required StudentProfile profile,
     required List<CourseItem> courses,
     required List<PeriodTime> periods,
     required List<ExamItem> exams,
+    Map<String, String> adjustedToOriginCourseId = const {},
   }) async {
     await init();
-    await _fln.cancelAll();
+    final pending = await _fln.pendingNotificationRequests();
+    for (final req in pending) {
+      if ((req.id >= 1000 && req.id < 1200) ||
+          (req.id >= 2000 && req.id < 2100)) {
+        await _fln.cancel(id: req.id);
+      }
+    }
 
     if (!settings.notifyUpcomingClass && !settings.notifyUpcomingExam) {
       return;
@@ -222,12 +308,13 @@ class NotificationAndWidgetService {
           Duration(days: dayOffset),
         );
         final week = profile.computeCurrentWeek(date);
-        final dayCourses = courses.where(
-          (c) =>
-              c.isInWeek(week) &&
-              c.weekday == date.weekday &&
-              !mutedIds.contains(c.id),
-        );
+        final dayCourses = courses.where((c) {
+          if (!c.isInWeek(week) || c.weekday != date.weekday) return false;
+          if (mutedIds.contains(c.id)) return false;
+          final originId = adjustedToOriginCourseId[c.id];
+          if (originId != null && mutedIds.contains(originId)) return false;
+          return true;
+        });
         for (final c in dayCourses) {
           final p = periods.firstWhere(
             (e) => e.period == c.startPeriod,

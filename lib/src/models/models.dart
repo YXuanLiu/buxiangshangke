@@ -18,6 +18,9 @@ class CourseItem {
   final String xnm; // 学年代码，如 "2026"
   final String xqm; // 学期代码，如 "3"(第1学期) / "12"(第2学期)
   final bool isCustom;
+  final String? adjustmentId; // 若由本地调课/补课生成，记录关联调课 ID
+  final String? adjustmentOriginText; // 如 "周二 第3-4节"
+  final String? adjustmentScopeText; // 如 "仅第8周" / "第8周起" / "临时补课"
 
   const CourseItem({
     required this.id,
@@ -36,7 +39,60 @@ class CourseItem {
     required this.xnm,
     required this.xqm,
     this.isCustom = false,
+    this.adjustmentId,
+    this.adjustmentOriginText,
+    this.adjustmentScopeText,
   });
+
+  bool get isLocallyAdjusted => adjustmentId != null && adjustmentId!.isNotEmpty;
+
+  /// 稳定课程指纹（教务重同步即使 jxbId 轻微变化也可稳定回溯同一上课时段）
+  String get stableFingerprint =>
+      '$name|$courseCode|$weekday|$startPeriod|$endPeriod';
+
+  CourseItem copyWith({
+    String? id,
+    String? name,
+    String? courseCode,
+    String? teacher,
+    String? room,
+    String? campus,
+    int? weekday,
+    int? startPeriod,
+    int? endPeriod,
+    String? weeksText,
+    List<int>? weeks,
+    String? credit,
+    String? category,
+    String? xnm,
+    String? xqm,
+    bool? isCustom,
+    String? adjustmentId,
+    String? adjustmentOriginText,
+    String? adjustmentScopeText,
+  }) {
+    return CourseItem(
+      id: id ?? this.id,
+      name: name ?? this.name,
+      courseCode: courseCode ?? this.courseCode,
+      teacher: teacher ?? this.teacher,
+      room: room ?? this.room,
+      campus: campus ?? this.campus,
+      weekday: weekday ?? this.weekday,
+      startPeriod: startPeriod ?? this.startPeriod,
+      endPeriod: endPeriod ?? this.endPeriod,
+      weeksText: weeksText ?? this.weeksText,
+      weeks: weeks ?? this.weeks,
+      credit: credit ?? this.credit,
+      category: category ?? this.category,
+      xnm: xnm ?? this.xnm,
+      xqm: xqm ?? this.xqm,
+      isCustom: isCustom ?? this.isCustom,
+      adjustmentId: adjustmentId ?? this.adjustmentId,
+      adjustmentOriginText: adjustmentOriginText ?? this.adjustmentOriginText,
+      adjustmentScopeText: adjustmentScopeText ?? this.adjustmentScopeText,
+    );
+  }
 
   bool isInWeek(int week) => weeks.contains(week);
 
@@ -756,4 +812,244 @@ class SchoolCalendarCache {
             ? DateTime.tryParse(json['syncedAt'].toString())
             : null,
       );
+}
+
+/// 个人荣誉与证书档案条目（纯本地持久化，支持按学年归档并一键导出标准 Word .docx）
+class AchievementItem {
+  final String id;
+  final String title;
+  final String category; // 学科竞赛 / 技能证书 / 荣誉称号 / 志愿实践 / 科研专利 / 其他
+  final String level; // 国家级 / 省级 / 市级 / 校级 / 院级 / 其他
+  final DateTime date;
+  final String academicYear; // 如 "2025-2026学年"
+  final String note; // 证书编号、主办单位或备注
+  final List<String> imagePaths; // 沙盒持久化的高清证明照片路径
+  final int createdAtMs;
+
+  const AchievementItem({
+    required this.id,
+    required this.title,
+    this.category = '学科竞赛',
+    this.level = '校级',
+    required this.date,
+    required this.academicYear,
+    this.note = '',
+    this.imagePaths = const [],
+    required this.createdAtMs,
+  });
+
+  static const List<String> categories = [
+    '学科竞赛',
+    '技能证书',
+    '荣誉称号',
+    '志愿实践',
+    '科研专利',
+    '其他',
+  ];
+
+  static const List<String> levels = [
+    '国家级',
+    '省级',
+    '市级',
+    '校级',
+    '院级',
+    '其他',
+  ];
+
+  /// 依据获奖日期自动归属高校学年（9月~次年8月归属同一学年）
+  static String inferAcademicYear(DateTime d) {
+    final startYear = d.month >= 9 ? d.year : d.year - 1;
+    return '$startYear-${startYear + 1}学年';
+  }
+
+  String get formattedDate =>
+      '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
+
+  AchievementItem copyWith({
+    String? title,
+    String? category,
+    String? level,
+    DateTime? date,
+    String? academicYear,
+    String? note,
+    List<String>? imagePaths,
+  }) {
+    return AchievementItem(
+      id: id,
+      title: title ?? this.title,
+      category: category ?? this.category,
+      level: level ?? this.level,
+      date: date ?? this.date,
+      academicYear: academicYear ?? this.academicYear,
+      note: note ?? this.note,
+      imagePaths: imagePaths ?? this.imagePaths,
+      createdAtMs: createdAtMs,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'title': title,
+        'category': category,
+        'level': level,
+        'date': formattedDate,
+        'academicYear': academicYear,
+        'note': note,
+        'imagePaths': imagePaths,
+        'createdAtMs': createdAtMs,
+      };
+
+  factory AchievementItem.fromJson(Map<String, dynamic> json) {
+    final d =
+        DateTime.tryParse((json['date'] ?? '').toString()) ?? DateTime.now();
+    final rawImgs = json['imagePaths'];
+    return AchievementItem(
+      id: (json['id'] ?? '').toString(),
+      title: (json['title'] ?? '').toString(),
+      category: (json['category'] ?? '学科竞赛').toString(),
+      level: (json['level'] ?? '校级').toString(),
+      date: d,
+      academicYear: (json['academicYear'] ?? '').toString().isNotEmpty
+          ? json['academicYear'].toString()
+          : inferAcademicYear(d),
+      note: (json['note'] ?? '').toString(),
+      imagePaths: rawImgs is List
+          ? rawImgs.map((e) => e.toString()).where((e) => e.isNotEmpty).toList()
+          : const [],
+      createdAtMs: (json['createdAtMs'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
+/// 课表本地临时调课类型
+enum CourseAdjustmentType {
+  moveOnce('仅调整本次课程'),
+  moveFromWeek('从本周起调整'),
+  copyOnce('复制为一次补课'),
+  cancelOnce('本次停课');
+
+  final String label;
+  const CourseAdjustmentType(this.label);
+}
+
+/// 独立的课表本地调课覆盖记录（不破坏原始教务同步数据，重同步后自动保留）
+class CourseAdjustment {
+  final String id;
+  final String groupId; // 交换两门课时成对关联，便于一键撤销/恢复
+  final String semesterKey; // "${xnm}_$xqm"，隔离不同学期
+  final String sourceCourseId;
+  final String courseFingerprint;
+  final String courseName;
+  final CourseAdjustmentType type;
+  final int originWeek;
+  final int originWeekday;
+  final int originStartPeriod;
+  final int originEndPeriod;
+  final String originRoom;
+  final int targetWeek;
+  final int targetWeekday;
+  final int targetStartPeriod;
+  final int targetEndPeriod;
+  final String targetRoom; // 空串表示沿用原教室
+  final int createdAtMs;
+
+  const CourseAdjustment({
+    required this.id,
+    this.groupId = '',
+    required this.semesterKey,
+    required this.sourceCourseId,
+    required this.courseFingerprint,
+    required this.courseName,
+    required this.type,
+    required this.originWeek,
+    required this.originWeekday,
+    required this.originStartPeriod,
+    required this.originEndPeriod,
+    this.originRoom = '',
+    required this.targetWeek,
+    required this.targetWeekday,
+    required this.targetStartPeriod,
+    required this.targetEndPeriod,
+    this.targetRoom = '',
+    required this.createdAtMs,
+  });
+
+  static const List<String> _dayLabels = [
+    '周一',
+    '周二',
+    '周三',
+    '周四',
+    '周五',
+    '周六',
+    '周日',
+  ];
+
+  String get originDisplay =>
+      '${_dayLabels[(originWeekday - 1).clamp(0, 6)]} 第$originStartPeriod-$originEndPeriod节';
+
+  String get targetDisplay =>
+      '${_dayLabels[(targetWeekday - 1).clamp(0, 6)]} 第$targetStartPeriod-$targetEndPeriod节';
+
+  String get scopeDisplay {
+    switch (type) {
+      case CourseAdjustmentType.moveOnce:
+        return originWeek == targetWeek
+            ? '仅第$originWeek周'
+            : '第$originWeek周 → 第$targetWeek周';
+      case CourseAdjustmentType.moveFromWeek:
+        return '第$originWeek周起';
+      case CourseAdjustmentType.copyOnce:
+        return '第$targetWeek周临时补课';
+      case CourseAdjustmentType.cancelOnce:
+        return '第$originWeek周停课';
+    }
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'groupId': groupId,
+        'semesterKey': semesterKey,
+        'sourceCourseId': sourceCourseId,
+        'courseFingerprint': courseFingerprint,
+        'courseName': courseName,
+        'type': type.name,
+        'originWeek': originWeek,
+        'originWeekday': originWeekday,
+        'originStartPeriod': originStartPeriod,
+        'originEndPeriod': originEndPeriod,
+        'originRoom': originRoom,
+        'targetWeek': targetWeek,
+        'targetWeekday': targetWeekday,
+        'targetStartPeriod': targetStartPeriod,
+        'targetEndPeriod': targetEndPeriod,
+        'targetRoom': targetRoom,
+        'createdAtMs': createdAtMs,
+      };
+
+  factory CourseAdjustment.fromJson(Map<String, dynamic> json) {
+    final typeStr = (json['type'] ?? 'moveOnce').toString();
+    return CourseAdjustment(
+      id: (json['id'] ?? '').toString(),
+      groupId: (json['groupId'] ?? '').toString(),
+      semesterKey: (json['semesterKey'] ?? '').toString(),
+      sourceCourseId: (json['sourceCourseId'] ?? '').toString(),
+      courseFingerprint: (json['courseFingerprint'] ?? '').toString(),
+      courseName: (json['courseName'] ?? '').toString(),
+      type: CourseAdjustmentType.values.firstWhere(
+        (e) => e.name == typeStr,
+        orElse: () => CourseAdjustmentType.moveOnce,
+      ),
+      originWeek: (json['originWeek'] as num?)?.toInt() ?? 1,
+      originWeekday: (json['originWeekday'] as num?)?.toInt() ?? 1,
+      originStartPeriod: (json['originStartPeriod'] as num?)?.toInt() ?? 1,
+      originEndPeriod: (json['originEndPeriod'] as num?)?.toInt() ?? 2,
+      originRoom: (json['originRoom'] ?? '').toString(),
+      targetWeek: (json['targetWeek'] as num?)?.toInt() ?? 1,
+      targetWeekday: (json['targetWeekday'] as num?)?.toInt() ?? 1,
+      targetStartPeriod: (json['targetStartPeriod'] as num?)?.toInt() ?? 1,
+      targetEndPeriod: (json['targetEndPeriod'] as num?)?.toInt() ?? 2,
+      targetRoom: (json['targetRoom'] ?? '').toString(),
+      createdAtMs: (json['createdAtMs'] as num?)?.toInt() ?? 0,
+    );
+  }
 }

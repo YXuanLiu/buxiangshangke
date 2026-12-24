@@ -22,8 +22,10 @@ Future<void> showFeedbackSubmitDialog(
           Future<void> submit() async {
             final content = textCtrl.text.trim();
             if (content.length < 2) {
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('请至少写几个字的具体建议或问题哦~')),
+              showGlassToast(
+                context,
+                '请至少写几个字的具体建议或问题哦~',
+                icon: Icons.edit_note_rounded,
               );
               return;
             }
@@ -31,8 +33,10 @@ Future<void> showFeedbackSubmitDialog(
                 ? controller.profile.studentId
                 : controller.username;
             if (sid.isEmpty) {
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('请先登录学号后再提交建议哦')),
+              showGlassToast(
+                context,
+                '请先登录学号后再提交建议哦',
+                icon: Icons.person_outline_rounded,
               );
               return;
             }
@@ -83,19 +87,23 @@ Future<void> showFeedbackSubmitDialog(
                   jsonDecode(utf8.decode(resp.bodyBytes)) as Map<String, dynamic>;
               final msg = (resMap['message'] ?? '已提交').toString();
               if (ctx.mounted) {
-                ScaffoldMessenger.of(
+                showGlassToast(
                   context,
-                ).showSnackBar(SnackBar(content: Text(msg)));
+                  msg,
+                  icon: resp.statusCode == 200 && resMap['ok'] == true
+                      ? Icons.check_circle_outline_rounded
+                      : Icons.info_outline_rounded,
+                );
                 if (resp.statusCode == 200 && resMap['ok'] == true) {
                   Navigator.of(ctx).pop();
                 }
               }
             } catch (_) {
               if (ctx.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('当前网络繁忙或连接受限，请稍后再试~'),
-                  ),
+                showGlassToast(
+                  context,
+                  '当前网络繁忙或连接受限，请稍后再试~',
+                  icon: Icons.cloud_off_rounded,
                 );
               }
             } finally {

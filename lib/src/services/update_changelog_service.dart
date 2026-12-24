@@ -23,8 +23,8 @@ class VersionHistoryEntry {
 }
 
 class AppVersionService {
-  static const String currentVersion = '1.2.2';
-  static const int currentBuildNumber = 8;
+  static const String currentVersion = '1.3.0';
+  static const int currentBuildNumber = 9;
 
   static const String githubRepo = 'YXuanLiu/buxiangshangke';
   static const String workerBaseUrl =
@@ -42,7 +42,20 @@ class AppVersionService {
   /// 完整历史版本更新记录（可上下滑动完整查看所有历史公告与更新时间）
   static const List<VersionHistoryEntry> fullHistory = [
     VersionHistoryEntry(
-      version: 'v1.2.2（当前版本）',
+      version: 'v1.3.0（当前版本）',
+      releaseTime: '2026-12-24 21:00',
+      changes: [
+        '【长按拖拽调课】周课表支持像移动桌面图标一样长按拖拽课程，支持仅调本周、本周起调整、复制补课、两课互换、跨周调整与临时停课；本地独立保存不怕教务同步覆盖，支持一键撤销与恢复，并自动联动提醒、桌面微件与锁屏卡片。',
+        '【锁屏课程卡片】新增跟随 App 主题配色的低功耗原生锁屏课程卡片（默认关闭，可在设置中开启与预览），亮屏即看上课状态、剩余时间、课程进度与下节换教室提醒，支持完整/隐私双模式。',
+        '【证书荣誉库】百宝箱新增本地荣誉与证书档案，获奖、考证可随时记录并上传证明照片，按学年自动归档；支持一键生成标准 Word（.docx）文档（含汇总表与证明附图），方便用于学年综评与简历整理。',
+        '【后台自动查分】开启新成绩通知后，支持在后台定时静默同步成绩，期末与假期出分第一时间推送通知栏，告别反复手动刷分。',
+        '【成绩多维计算】成绩页新增「全部课程 / 必修课程」切换（必修课程含专选，不含公选与重修）与「按学年」筛选，GPA、加权均分与学分更清晰。',
+        '【教室位置导航】点击课表详情中的教室即可查看所属校区与教学楼，支持一键调起手机地图导航，找陌生教室不迷路。',
+        '【提示条美化】底部原系统灰色提示条全面升级为毛玻璃悬浮样式，与弹窗风格浑然一体。',
+      ],
+    ),
+    VersionHistoryEntry(
+      version: 'v1.2.2',
       releaseTime: '2026-12-17 13:40',
       changes: [
         '【防限流云端更新推送】升级为 Cloudflare 云端缓存接口 + 静态发布清单 + GitHub 官方接口四重自动容错检测，彻底解决 5G 移动流量与校园网共用 IP 触发限流导致收不到新版本推送的问题。',
@@ -430,19 +443,17 @@ class AppVersionService {
       if (info == null) {
         // 不再将接口限流(403)或网络受限误报为「当前已是最新版本」
         if (manual && context.mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: const Text('检查更新受限（网络繁忙），可前往在线下载页查看'),
-              action: SnackBarAction(
-                label: '打开下载页',
-                onPressed: () {
-                  launchUrl(
-                    Uri.parse(landingPageUrl),
-                    mode: LaunchMode.externalApplication,
-                  );
-                },
-              ),
-            ),
+          showGlassToast(
+            context,
+            '检查更新受限（网络繁忙），可前往在线下载页查看',
+            icon: Icons.cloud_off_rounded,
+            actionLabel: '打开下载页',
+            onAction: () {
+              launchUrl(
+                Uri.parse(landingPageUrl),
+                mode: LaunchMode.externalApplication,
+              );
+            },
           );
         }
         return;
@@ -450,8 +461,10 @@ class AppVersionService {
 
       if (!_isNewerVersion(info.version, currentVersion)) {
         if (manual && context.mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('当前已是最新版本 v$currentVersion')),
+          showGlassToast(
+            context,
+            '当前已是最新版本 v$currentVersion',
+            icon: Icons.check_circle_outline_rounded,
           );
         }
         return;
@@ -477,19 +490,17 @@ class AppVersionService {
       );
     } catch (_) {
       if (manual && context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: const Text('连接更新服务受限，可前往在线下载页查看'),
-            action: SnackBarAction(
-              label: '打开下载页',
-              onPressed: () {
-                launchUrl(
-                  Uri.parse(landingPageUrl),
-                  mode: LaunchMode.externalApplication,
-                );
-              },
-            ),
-          ),
+        showGlassToast(
+          context,
+          '连接更新服务受限，可前往在线下载页查看',
+          icon: Icons.cloud_off_rounded,
+          actionLabel: '打开下载页',
+          onAction: () {
+            launchUrl(
+              Uri.parse(landingPageUrl),
+              mode: LaunchMode.externalApplication,
+            );
+          },
         );
       }
     }
@@ -574,7 +585,7 @@ class _InAppUpdateModalState extends State<_InAppUpdateModal> {
     IOSink? sink;
     try {
       final req = http.Request('GET', Uri.parse(url));
-      req.headers['User-Agent'] = 'Buxiangshangke-Updater/1.2.2';
+      req.headers['User-Agent'] = 'Buxiangshangke-Updater/1.3.0';
       final resp = await client
           .send(req)
           .timeout(const Duration(seconds: 10));

@@ -167,6 +167,30 @@ class AppThemes {
           vertical: 14,
         ),
       ),
+      snackBarTheme: SnackBarThemeData(
+        behavior: SnackBarBehavior.floating,
+        elevation: 6,
+        backgroundColor: brightness == Brightness.dark
+            ? const Color(0xEB152433)
+            : const Color(0xF2FFFFFF),
+        contentTextStyle: TextStyle(
+          color: scheme.onSurface,
+          fontSize: 13.0,
+          fontWeight: FontWeight.w600,
+          height: 1.35,
+        ),
+        actionTextColor: scheme.primary,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+          side: BorderSide(
+            color: scheme.primary.withValues(
+              alpha: brightness == Brightness.dark ? 0.38 : 0.28,
+            ),
+            width: 1.1,
+          ),
+        ),
+        insetPadding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+      ),
     );
   }
 
@@ -348,6 +372,14 @@ class ThemeSettings {
   final int dailyWordCount;
   final double graduationTargetCredits;
   final bool autoExamCountdown;
+  final bool enableDragReschedule;
+  final bool lockscreenCardEnabled;
+  final int lockscreenLeadMinutes;
+  final bool lockscreenShowNextCourse;
+  final bool lockscreenShowProgress;
+  final bool lockscreenShowDayEnd;
+  final bool lockscreenPrivacyMode;
+  final int bgGradeCheckHours; // 0=关闭后台定时, 4/6/12 小时
 
   const ThemeSettings({
     this.presetKey = 'teal',
@@ -376,6 +408,14 @@ class ThemeSettings {
     this.dailyWordCount = 3,
     this.graduationTargetCredits = 183.0,
     this.autoExamCountdown = true,
+    this.enableDragReschedule = true,
+    this.lockscreenCardEnabled = false,
+    this.lockscreenLeadMinutes = 15,
+    this.lockscreenShowNextCourse = true,
+    this.lockscreenShowProgress = true,
+    this.lockscreenShowDayEnd = true,
+    this.lockscreenPrivacyMode = false,
+    this.bgGradeCheckHours = 6,
   });
 
   Color get effectiveSeedColor => customSeedValue != null
@@ -412,6 +452,14 @@ class ThemeSettings {
     int? dailyWordCount,
     double? graduationTargetCredits,
     bool? autoExamCountdown,
+    bool? enableDragReschedule,
+    bool? lockscreenCardEnabled,
+    int? lockscreenLeadMinutes,
+    bool? lockscreenShowNextCourse,
+    bool? lockscreenShowProgress,
+    bool? lockscreenShowDayEnd,
+    bool? lockscreenPrivacyMode,
+    int? bgGradeCheckHours,
   }) {
     return ThemeSettings(
       presetKey: presetKey ?? this.presetKey,
@@ -445,6 +493,19 @@ class ThemeSettings {
       graduationTargetCredits:
           graduationTargetCredits ?? this.graduationTargetCredits,
       autoExamCountdown: autoExamCountdown ?? this.autoExamCountdown,
+      enableDragReschedule: enableDragReschedule ?? this.enableDragReschedule,
+      lockscreenCardEnabled:
+          lockscreenCardEnabled ?? this.lockscreenCardEnabled,
+      lockscreenLeadMinutes:
+          lockscreenLeadMinutes ?? this.lockscreenLeadMinutes,
+      lockscreenShowNextCourse:
+          lockscreenShowNextCourse ?? this.lockscreenShowNextCourse,
+      lockscreenShowProgress:
+          lockscreenShowProgress ?? this.lockscreenShowProgress,
+      lockscreenShowDayEnd: lockscreenShowDayEnd ?? this.lockscreenShowDayEnd,
+      lockscreenPrivacyMode:
+          lockscreenPrivacyMode ?? this.lockscreenPrivacyMode,
+      bgGradeCheckHours: bgGradeCheckHours ?? this.bgGradeCheckHours,
     );
   }
 
@@ -475,6 +536,14 @@ class ThemeSettings {
         'dailyWordCount': dailyWordCount,
         'graduationTargetCredits': graduationTargetCredits,
         'autoExamCountdown': autoExamCountdown,
+        'enableDragReschedule': enableDragReschedule,
+        'lockscreenCardEnabled': lockscreenCardEnabled,
+        'lockscreenLeadMinutes': lockscreenLeadMinutes,
+        'lockscreenShowNextCourse': lockscreenShowNextCourse,
+        'lockscreenShowProgress': lockscreenShowProgress,
+        'lockscreenShowDayEnd': lockscreenShowDayEnd,
+        'lockscreenPrivacyMode': lockscreenPrivacyMode,
+        'bgGradeCheckHours': bgGradeCheckHours,
       };
 
   factory ThemeSettings.fromJson(Map<String, dynamic> json) {
@@ -534,6 +603,16 @@ class ThemeSettings {
           ((json['graduationTargetCredits'] as num?)?.toDouble() ?? 183.0)
               .clamp(60.0, 300.0),
       autoExamCountdown: json['autoExamCountdown'] != false,
+      enableDragReschedule: json['enableDragReschedule'] != false,
+      lockscreenCardEnabled: json['lockscreenCardEnabled'] == true,
+      lockscreenLeadMinutes:
+          ((json['lockscreenLeadMinutes'] as num?)?.toInt() ?? 15).clamp(5, 60),
+      lockscreenShowNextCourse: json['lockscreenShowNextCourse'] != false,
+      lockscreenShowProgress: json['lockscreenShowProgress'] != false,
+      lockscreenShowDayEnd: json['lockscreenShowDayEnd'] != false,
+      lockscreenPrivacyMode: json['lockscreenPrivacyMode'] == true,
+      bgGradeCheckHours:
+          ((json['bgGradeCheckHours'] as num?)?.toInt() ?? 6).clamp(0, 24),
     );
   }
 }

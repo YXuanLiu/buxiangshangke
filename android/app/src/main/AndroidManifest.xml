@@ -153,6 +153,20 @@
                 android:resource="@xml/memo_widget_info" />
         </receiver>
 
+        <!-- 低功耗动态锁屏课程卡片原生调度接收器 -->
+        <receiver
+            android:name=".CourseLiveCardReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="edu.fjut.schedule.buxiangshangke.ACTION_LIVE_CARD_TICK" />
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.DATE_CHANGED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
+        </receiver>
+
         <receiver
             android:exported="false"
             android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver" />
@@ -178,6 +192,18 @@
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="https" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="geo" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="androidamap" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="baidumap" />
         </intent>
     </queries>
 </manifest>

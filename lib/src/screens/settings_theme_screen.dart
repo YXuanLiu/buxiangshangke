@@ -6,16 +6,19 @@ import '../services/update_changelog_service.dart';
 import '../state/app_controller.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_guide_and_share_sheet.dart';
+import '../widgets/course_reschedule_sheets.dart';
 import '../widgets/dynamic_background.dart';
 import '../widgets/feedback_dialog.dart';
 import '../widgets/glass_modal.dart';
 import '../widgets/image_crop_page.dart';
 import '../widgets/splash_overlay.dart';
 import 'academic_plan_screen.dart';
+import 'achievement_archive_screen.dart';
 import 'class_reminder_screen.dart';
 import 'course_selection_screen.dart';
 import 'empty_classroom_screen.dart';
 import 'evaluation_helper_screen.dart';
+import 'lockscreen_card_screen.dart';
 import 'login_screen.dart';
 import 'memo_countdown_screen.dart';
 import 'partner_schedule_screen.dart';
@@ -47,8 +50,10 @@ class SettingsThemeScreen extends StatelessWidget {
         if (picked == null) return;
         await controller.applyCustomBackgroundFile(picked.path, isVideo: true);
         if (context.mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('已切换为自定义视频动态背景')),
+          showGlassToast(
+            context,
+            '已切换为自定义视频动态背景',
+            icon: Icons.movie_creation_outlined,
           );
         }
       } else {
@@ -71,15 +76,19 @@ class SettingsThemeScreen extends StatelessWidget {
         if (croppedPath == null) return;
         await controller.applyCustomBackgroundFile(croppedPath, isVideo: false);
         if (context.mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('已裁切并应用自定义图片背景')),
+          showGlassToast(
+            context,
+            '已裁切并应用自定义图片背景',
+            icon: Icons.wallpaper_rounded,
           );
         }
       }
     } catch (e) {
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('选取媒体文件失败：$e')),
+        showGlassToast(
+          context,
+          '选取媒体文件失败：$e',
+          icon: Icons.error_outline_rounded,
         );
       }
     }
@@ -173,8 +182,10 @@ class SettingsThemeScreen extends StatelessWidget {
     if (confirmed == true) {
       await controller.logout(clearCache: false);
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('已安全退出账号，离线课表缓存仍保留')),
+        showGlassToast(
+          context,
+          '已安全退出账号，离线课表缓存仍保留',
+          icon: Icons.logout_rounded,
         );
       }
     }
@@ -1257,6 +1268,63 @@ class SettingsThemeScreen extends StatelessWidget {
           ],
         ),
 
+        const SizedBox(height: 10),
+
+        // 2.5 证书与荣誉档案（独立紧凑横卡，不破坏 4×2 网格整齐度）
+        GlassCard(
+          opacityOverride: cardAlpha,
+          borderRadius: 16,
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          onTap: () => Navigator.of(context).push(
+            MaterialPageRoute(
+              builder: (_) => AchievementArchiveScreen(controller: controller),
+            ),
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: scheme.primary.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(
+                  Icons.workspace_premium_outlined,
+                  color: scheme.primary,
+                  size: 20,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '证书与荣誉档案',
+                      style: TextStyle(
+                        fontSize: 13.8,
+                        fontWeight: FontWeight.w800,
+                        color: scheme.onSurface,
+                      ),
+                    ),
+                    Text(
+                      controller.achievements.isEmpty
+                          ? '按学年保存获奖证明 · 一键导出 Word 交综评'
+                          : '已归档 ${controller.achievements.length} 项荣誉 · 支持一键导出 Word (.docx)',
+                      style: TextStyle(
+                        fontSize: 11.2,
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const Icon(Icons.chevron_right_rounded),
+            ],
+          ),
+        ),
+
         const SizedBox(height: 16),
 
         // 3. 外观与开屏工坊（收纳为清爽摘要行，点击弹出精致毛玻璃半屏面板）
@@ -1407,12 +1475,51 @@ class SettingsThemeScreen extends StatelessWidget {
                 ),
               ),
               const Divider(height: 2),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                leading: Icon(
+                  Icons.lock_clock_outlined,
+                  color: scheme.primary,
+                ),
+                title: const Text(
+                  '锁屏课程卡片（主题联动 / 实机预览）',
+                  style: TextStyle(fontSize: 13.8, fontWeight: FontWeight.w700),
+                ),
+                subtitle: Text(
+                  settings.lockscreenCardEnabled
+                      ? '已开启 · 课前 ${settings.lockscreenLeadMinutes} 分钟显示${settings.lockscreenPrivacyMode ? ' · 隐私模式' : ''}'
+                      : '未开启 · 亮屏即看上课进度与下节教室',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    color: settings.lockscreenCardEnabled
+                        ? scheme.primary
+                        : scheme.onSurfaceVariant,
+                  ),
+                ),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) =>
+                        LockscreenCardScreen(controller: controller),
+                  ),
+                ),
+              ),
+              const Divider(height: 2),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 dense: true,
                 title: const Text(
-                  '新成绩发布通知与弹窗喜报',
+                  '新成绩发布通知与后台自动查分',
                   style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+                ),
+                subtitle: Text(
+                  settings.notifyNewGrades
+                      ? (settings.bgGradeCheckHours > 0
+                          ? '后台每 ${settings.bgGradeCheckHours} 小时静默检查一次（需登录态有效）'
+                          : '仅在打开 App 时自动查新成绩')
+                      : '已关闭新成绩自动检查与通知',
+                  style: const TextStyle(fontSize: 11.2),
                 ),
                 value: settings.notifyNewGrades,
                 onChanged: (v) async {
@@ -1423,6 +1530,89 @@ class SettingsThemeScreen extends StatelessWidget {
                     settings.copyWith(notifyNewGrades: v),
                   );
                 },
+              ),
+              if (settings.notifyNewGrades)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Row(
+                    children: [
+                      Text(
+                        '后台频率',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Wrap(
+                          spacing: 6,
+                          runSpacing: 4,
+                          children: const [
+                            (0, '仅开App'),
+                            (4, '每4小时'),
+                            (6, '每6小时'),
+                            (12, '每12小时'),
+                          ].map((opt) {
+                            final active = settings.bgGradeCheckHours == opt.$1;
+                            return ChoiceChip(
+                              selected: active,
+                              showCheckmark: false,
+                              visualDensity: VisualDensity.compact,
+                              label: Text(
+                                opt.$2,
+                                style: const TextStyle(fontSize: 11),
+                              ),
+                              onSelected: (_) =>
+                                  controller.updateThemeSettings(
+                                settings.copyWith(bgGradeCheckHours: opt.$1),
+                              ),
+                            );
+                          }).toList(),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              const Divider(height: 2),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                title: const Text(
+                  '长按课表方块拖拽临时调课',
+                  style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+                ),
+                subtitle: const Text(
+                  '关闭后可防止长按误触拖动',
+                  style: TextStyle(fontSize: 11.2),
+                ),
+                value: settings.enableDragReschedule,
+                onChanged: (v) => controller.updateThemeSettings(
+                  settings.copyWith(enableDragReschedule: v),
+                ),
+              ),
+              const Divider(height: 2),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                title: const Text(
+                  '本学期手动调课与停课记录',
+                  style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+                ),
+                trailing: Text(
+                  controller.currentSemesterAdjustments.isEmpty
+                      ? '暂无 ›'
+                      : '${controller.currentSemesterAdjustments.length} 条 ›',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: scheme.primary,
+                  ),
+                ),
+                onTap: () => showAdjustmentHistorySheet(
+                  context: context,
+                  controller: controller,
+                ),
               ),
               const Divider(height: 2),
               SwitchListTile(

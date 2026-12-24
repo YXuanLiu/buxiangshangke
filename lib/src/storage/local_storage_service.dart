@@ -21,6 +21,9 @@ class LocalStorageService {
   static const _kCountdowns = 'fjut_countdowns_v1';
   static const _kSchoolCalendar = 'fjut_school_calendar_v1';
   static const _kMasteredWords = 'fjut_mastered_words_v1';
+  static const _kAchievements = 'fjut_achievements_v1';
+  static const _kCourseAdjustments = 'fjut_course_adjustments_v1';
+  static const _kEffectiveCourses = 'fjut_effective_courses_v1';
 
   static const _secUsername = 'fjut_sec_username';
   static const _secPassword = 'fjut_sec_password';
@@ -294,6 +297,56 @@ class LocalStorageService {
 
   Future<void> saveMasteredWords(Set<String> words) async {
     await prefs.setStringList(_kMasteredWords, words.toList());
+  }
+
+  List<AchievementItem> loadAchievements() {
+    final raw = prefs.getString(_kAchievements);
+    if (raw == null || raw.isEmpty) return const [];
+    try {
+      final list = jsonDecode(raw) as List<dynamic>;
+      return list
+          .whereType<Map<String, dynamic>>()
+          .map(AchievementItem.fromJson)
+          .toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Future<void> saveAchievements(List<AchievementItem> items) async {
+    await prefs.setString(
+      _kAchievements,
+      jsonEncode(items.map((e) => e.toJson()).toList()),
+    );
+  }
+
+  List<CourseAdjustment> loadCourseAdjustments() {
+    final raw = prefs.getString(_kCourseAdjustments);
+    if (raw == null || raw.isEmpty) return const [];
+    try {
+      final list = jsonDecode(raw) as List<dynamic>;
+      return list
+          .whereType<Map<String, dynamic>>()
+          .map(CourseAdjustment.fromJson)
+          .toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Future<void> saveCourseAdjustments(List<CourseAdjustment> items) async {
+    await prefs.setString(
+      _kCourseAdjustments,
+      jsonEncode(items.map((e) => e.toJson()).toList()),
+    );
+  }
+
+  /// 将合并本地调课后的最终有效课表写入 SharedPreferences，供 Android 原生微件与锁屏卡片统一读取
+  Future<void> saveEffectiveCourses(List<CourseItem> effectiveCourses) async {
+    await prefs.setString(
+      _kEffectiveCourses,
+      jsonEncode(effectiveCourses.map((e) => e.toJson()).toList()),
+    );
   }
 
   Future<void> clearAllAcademicCache() async {

@@ -5,6 +5,14 @@ import '../widgets/dynamic_background.dart';
 import '../widgets/glass_modal.dart';
 import 'course_selection_screen.dart';
 
+enum GradeCalcMode {
+  all('全部课程'),
+  requiredOnly('必修课程');
+
+  final String label;
+  const GradeCalcMode(this.label);
+}
+
 class GradesScreen extends StatefulWidget {
   final AppController controller;
 
@@ -15,7 +23,48 @@ class GradesScreen extends StatefulWidget {
 }
 
 class _GradesScreenState extends State<GradesScreen> {
-  String _selectedSemesterKey = 'ALL';
+  /// 取值：'ALL'、'YEAR:学年' 或 'SEM:学年_学期'
+  String _selectedScopeKey = 'ALL';
+  GradeCalcMode _calcMode = GradeCalcMode.all;
+
+  static bool _isPublicElective(GradeItem g) {
+    final cat = g.category.trim();
+    if (cat.isEmpty) return false;
+    // 明确保留专业选修/限选，仅排除公选与通识选修/任选课
+    if (cat.contains('专业选修') || cat.contains('专业限选') || cat.contains('专选')) {
+      return false;
+    }
+    return cat.contains('公选') ||
+        cat.contains('公共选修') ||
+        cat.contains('通识选修') ||
+        cat.contains('通识教育选修') ||
+        cat.contains('公共任选') ||
+        cat.contains('全校任选') ||
+        cat.contains('任意选修') ||
+        cat.contains('校选');
+  }
+
+  static bool _isRetake(GradeItem g) {
+    return g.examNature.contains('重修');
+  }
+
+  /// 在「必修课程」计算方式下返回排除原因（null 表示计入）
+  static String? _excludedReason(GradeItem g, GradeCalcMode mode) {
+    if (mode == GradeCalcMode.all) return null;
+    if (_isRetake(g)) return '重修不计';
+    if (_isPublicElective(g)) return '公选不计';
+    return null;
+  }
+
+  static String _academicYearLabel(GradeItem g) {
+    if (g.xnmmc.trim().isNotEmpty) {
+      final t = g.xnmmc.trim();
+      return t.endsWith('学年') ? t : '$t 学年';
+    }
+    final yr = int.tryParse(g.xnm);
+    if (yr != null) return '$yr-${yr + 1} 学年';
+    return '${g.xnm} 学年';
+  }
 
   Future<void> _editGraduationTarget(BuildContext context) async {
     final current = widget.controller.themeSettings.graduationTargetCredits;
@@ -193,27 +242,52 @@ class _GradesScreenState extends State<GradesScreen> {
         .where((g) => !g.isInvalid)
         .toList();
 
-    // 提取所有出现过的学期标签并按时间倒序排列
+    // 提取所有出现过的学年与学期标签，并按时间倒序排列
+    final Map<String, String> yearMap = {};
     final Map<String, String> semMap = {};
     for (final g in allGrades) {
-      semMap[g.semesterKey] = g.semesterLabel;
+      if (g.xnm.isNotEmpty) {
+        yearMap['YEAR:${g.xnm}'] = _academicYearLabel(g);
+      }
+      semMap['SEM:${g.semesterKey}'] = g.semesterLabel;
     }
+    final yearKeys = yearMap.keys.toList()..sort((a, b) => b.compareTo(a));
     final semKeys = semMap.keys.toList()..sort((a, b) => b.compareTo(a));
 
-    final filtered = _selectedSemesterKey == 'ALL'
-        ? allGrades
-        : allGrades
-            .where((g) => g.semesterKey == _selectedSemesterKey)
-            .toList();
+    final List<GradeItem> scopedGrades;
+    if (_selectedScopeKey == 'ALL') {
+      scopedGrades = allGrades;
+    } else if (_selectedScopeKey.startsWith('YEAR:')) {
+      final targetXnm = _selectedScopeKey.substring(5);
+      scopedGrades = allGrades.where((g) => g.xnm == targetXnm).toList();
+    } else if (_selectedScopeKey.startsWith('SEM:')) {
+      final targetSem = _selectedScopeKey.substring(4);
+      scopedGrades =
+          allGrades.where((g) => g.semesterKey == targetSem).toList();
+    } else {
+      scopedGrades = allGrades;
+    }
 
-    // 计算学分加权 GPA、加权平均分与总学分
+    // 毕业总学分始终按全部有效通过课程计算（不受当前口径切换影响）
+    double allEarnedCreditsForGrad = 0;
+    for (final g in allGrades) {
+      if (g.credit > 0 && ((g.gpa ?? 0) > 0 || (g.numericScore ?? 0) >= 60)) {
+        allEarnedCreditsForGrad += g.credit;
+      }
+    }
+
+    // 按所选计算方式（全部课程 / 必修课程）计算加权 GPA、加权均分与已获学分
+    final countedGrades = scopedGrades
+        .where((g) => _excludedReason(g, _calcMode) == null)
+        .toList();
+
     double gpaWeightedSum = 0;
     double gpaCredits = 0;
     double scoreWeightedSum = 0;
     double scoreCredits = 0;
     double totalEarnedCredits = 0;
 
-    for (final g in filtered) {
+    for (final g in countedGrades) {
       if (g.credit > 0) {
         if (g.gpa != null) {
           gpaWeightedSum += g.gpa! * g.credit;
@@ -231,6 +305,9 @@ class _GradesScreenState extends State<GradesScreen> {
 
     final avgGpa = gpaCredits > 0 ? (gpaWeightedSum / gpaCredits) : 0.0;
     final avgScore = scoreCredits > 0 ? (scoreWeightedSum / scoreCredits) : 0.0;
+    final scopeBadgeLabel = _selectedScopeKey == 'ALL'
+        ? '全部学期'
+        : (yearMap[_selectedScopeKey] ?? semMap[_selectedScopeKey] ?? '');
 
     return RefreshIndicator(
       onRefresh: () async {
@@ -238,10 +315,10 @@ class _GradesScreenState extends State<GradesScreen> {
           await widget.controller.refreshData();
         } catch (e) {
           if (context.mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text(e.toString().replaceFirst('Exception: ', '')),
-              ),
+            showGlassToast(
+              context,
+              e.toString().replaceFirst('Exception: ', ''),
+              icon: Icons.error_outline_rounded,
             );
           }
         }
@@ -363,9 +440,7 @@ class _GradesScreenState extends State<GradesScreen> {
                         borderRadius: BorderRadius.circular(16),
                       ),
                       child: Text(
-                        _selectedSemesterKey == 'ALL'
-                            ? '全部学期统计'
-                            : (semMap[_selectedSemesterKey] ?? ''),
+                        scopeBadgeLabel,
                         style: const TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w600,
@@ -375,17 +450,73 @@ class _GradesScreenState extends State<GradesScreen> {
                     ),
                   ],
                 ),
-                const SizedBox(height: 4),
-                Text(
-                  avgGpa.toStringAsFixed(2),
-                  style: const TextStyle(
-                    fontSize: 36,
-                    fontWeight: FontWeight.w900,
-                    color: Colors.white,
-                    letterSpacing: -0.5,
-                  ),
+                const SizedBox(height: 6),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text(
+                      avgGpa.toStringAsFixed(2),
+                      style: const TextStyle(
+                        fontSize: 36,
+                        fontWeight: FontWeight.w900,
+                        color: Colors.white,
+                        letterSpacing: -0.5,
+                      ),
+                    ),
+                    const Spacer(),
+                    // 全部课程 / 必修课程 两档切换胶囊
+                    Container(
+                      padding: const EdgeInsets.all(3),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.18),
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: GradeCalcMode.values.map((mode) {
+                          final active = _calcMode == mode;
+                          return GestureDetector(
+                            onTap: () => setState(() => _calcMode = mode),
+                            child: AnimatedContainer(
+                              duration: const Duration(milliseconds: 180),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: active
+                                    ? Colors.white
+                                    : Colors.transparent,
+                                borderRadius: BorderRadius.circular(11),
+                              ),
+                              child: Text(
+                                mode.label,
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: active
+                                      ? scheme.primary
+                                      : Colors.white.withValues(alpha: 0.88),
+                                ),
+                              ),
+                            ),
+                          );
+                        }).toList(),
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 14),
+                if (_calcMode == GradeCalcMode.requiredOnly) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    '含必修与专业选修，自动排除公选课与重修记录',
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: Colors.white.withValues(alpha: 0.82),
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 12),
                 Container(
                   padding: const EdgeInsets.only(top: 12),
                   decoration: BoxDecoration(
@@ -404,10 +535,10 @@ class _GradesScreenState extends State<GradesScreen> {
                       ),
                       _StatColumn(
                         value: totalEarnedCredits.toStringAsFixed(1),
-                        label: '已获学分',
+                        label: '计入学分',
                       ),
                       _StatColumn(
-                        value: '${filtered.length} 门',
+                        value: '${countedGrades.length} 门',
                         label: '统计课程',
                       ),
                     ],
@@ -419,19 +550,19 @@ class _GradesScreenState extends State<GradesScreen> {
 
           const SizedBox(height: 12),
 
-          if (_selectedSemesterKey == 'ALL' && allGrades.isNotEmpty) ...[
+          if (_selectedScopeKey == 'ALL' && allGrades.isNotEmpty) ...[
             _buildGraduationProgressCard(
               context,
               allGrades: allGrades,
-              totalEarnedCredits: totalEarnedCredits,
+              totalEarnedCredits: allEarnedCreditsForGrad,
               cardAlpha: cardAlpha,
               scheme: scheme,
             ),
             const SizedBox(height: 12),
           ],
 
-          // 学期筛选胶囊条
-          if (semKeys.isNotEmpty)
+          // 全部 / 按学年 / 单学期 筛选胶囊条
+          if (yearKeys.isNotEmpty || semKeys.isNotEmpty)
             SizedBox(
               height: 38,
               child: ListView(
@@ -440,22 +571,41 @@ class _GradesScreenState extends State<GradesScreen> {
                   Padding(
                     padding: const EdgeInsets.only(right: 8),
                     child: ChoiceChip(
-                      selected: _selectedSemesterKey == 'ALL',
+                      selected: _selectedScopeKey == 'ALL',
                       showCheckmark: false,
-                      label: const Text('全部学期'),
+                      label: const Text('全部'),
                       onSelected: (_) =>
-                          setState(() => _selectedSemesterKey = 'ALL'),
+                          setState(() => _selectedScopeKey = 'ALL'),
                     ),
                   ),
+                  ...yearKeys.map((k) {
+                    return Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: ChoiceChip(
+                        selected: _selectedScopeKey == k,
+                        showCheckmark: false,
+                        avatar: Icon(
+                          Icons.calendar_today_rounded,
+                          size: 13.5,
+                          color: _selectedScopeKey == k
+                              ? scheme.onSecondaryContainer
+                              : scheme.primary,
+                        ),
+                        label: Text(yearMap[k] ?? k),
+                        onSelected: (_) =>
+                            setState(() => _selectedScopeKey = k),
+                      ),
+                    );
+                  }),
                   ...semKeys.map((k) {
                     return Padding(
                       padding: const EdgeInsets.only(right: 8),
                       child: ChoiceChip(
-                        selected: _selectedSemesterKey == k,
+                        selected: _selectedScopeKey == k,
                         showCheckmark: false,
                         label: Text(semMap[k] ?? k),
                         onSelected: (_) =>
-                            setState(() => _selectedSemesterKey = k),
+                            setState(() => _selectedScopeKey = k),
                       ),
                     );
                   }),
@@ -465,7 +615,7 @@ class _GradesScreenState extends State<GradesScreen> {
 
           const SizedBox(height: 12),
 
-          if (filtered.isEmpty)
+          if (scopedGrades.isEmpty)
             GlassCard(
               opacityOverride: cardAlpha,
               padding: const EdgeInsets.symmetric(vertical: 34, horizontal: 20),
@@ -488,8 +638,12 @@ class _GradesScreenState extends State<GradesScreen> {
               ),
             )
           else
-            ...filtered.map(
-              (g) => _GradeRowCard(grade: g, cardOpacity: cardAlpha),
+            ...scopedGrades.map(
+              (g) => _GradeRowCard(
+                grade: g,
+                cardOpacity: cardAlpha,
+                excludedReason: _excludedReason(g, _calcMode),
+              ),
             ),
         ],
       ),
@@ -531,8 +685,13 @@ class _StatColumn extends StatelessWidget {
 class _GradeRowCard extends StatelessWidget {
   final GradeItem grade;
   final double cardOpacity;
+  final String? excludedReason;
 
-  const _GradeRowCard({required this.grade, required this.cardOpacity});
+  const _GradeRowCard({
+    required this.grade,
+    required this.cardOpacity,
+    this.excludedReason,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -540,65 +699,99 @@ class _GradeRowCard extends StatelessWidget {
     final bool failed =
         (grade.numericScore != null && grade.numericScore! < 60) ||
         grade.score == '不及格';
+    final bool excluded = excludedReason != null;
 
-    return GlassCard(
-      opacityOverride: cardOpacity,
-      margin: const EdgeInsets.only(bottom: 9),
-      padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 13),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+    return Opacity(
+      opacity: excluded ? 0.54 : 1.0,
+      child: GlassCard(
+        opacityOverride: cardOpacity,
+        margin: const EdgeInsets.only(bottom: 9),
+        padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 13),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          grade.courseName,
+                          style: TextStyle(
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w700,
+                            color: scheme.onSurface,
+                          ),
+                        ),
+                      ),
+                      if (excluded) ...[
+                        const SizedBox(width: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 1.5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: scheme.surfaceContainerHighest.withValues(
+                              alpha: 0.75,
+                            ),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            excludedReason!,
+                            style: TextStyle(
+                              fontSize: 9.5,
+                              fontWeight: FontWeight.w700,
+                              color: scheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    [
+                      if (grade.category.isNotEmpty) grade.category,
+                      '${grade.credit} 学分',
+                      if (grade.gpa != null)
+                        '绩点 ${grade.gpa!.toStringAsFixed(2)}',
+                      if (grade.teacher.isNotEmpty) grade.teacher,
+                    ].join(' · '),
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 10),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
               children: [
                 Text(
-                  grade.courseName,
+                  grade.score,
                   style: TextStyle(
-                    fontSize: 14.5,
-                    fontWeight: FontWeight.w700,
-                    color: scheme.onSurface,
+                    fontSize: 19,
+                    fontWeight: FontWeight.w900,
+                    color: failed ? scheme.error : scheme.primary,
                   ),
                 ),
-                const SizedBox(height: 4),
                 Text(
-                  [
-                    if (grade.category.isNotEmpty) grade.category,
-                    '${grade.credit} 学分',
-                    if (grade.gpa != null) '绩点 ${grade.gpa!.toStringAsFixed(2)}',
-                    if (grade.teacher.isNotEmpty) grade.teacher,
-                  ].join(' · '),
+                  grade.examNature,
                   style: TextStyle(
-                    fontSize: 11.5,
-                    color: scheme.onSurfaceVariant,
+                    fontSize: 10.5,
+                    color: grade.examNature == '正常考试'
+                        ? scheme.onSurfaceVariant
+                        : scheme.tertiary,
                   ),
                 ),
               ],
             ),
-          ),
-          const SizedBox(width: 10),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Text(
-                grade.score,
-                style: TextStyle(
-                  fontSize: 19,
-                  fontWeight: FontWeight.w900,
-                  color: failed ? scheme.error : scheme.primary,
-                ),
-              ),
-              Text(
-                grade.examNature,
-                style: TextStyle(
-                  fontSize: 10.5,
-                  color: grade.examNature == '正常考试'
-                      ? scheme.onSurfaceVariant
-                      : scheme.tertiary,
-                ),
-              ),
-            ],
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
