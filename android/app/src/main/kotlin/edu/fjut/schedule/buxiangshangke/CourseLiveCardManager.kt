@@ -11,7 +11,6 @@ import android.content.Intent
 import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Color
-import android.net.Uri
 import android.os.Build
 import android.view.View
 import android.widget.RemoteViews
@@ -648,19 +647,6 @@ object CourseLiveCardManager {
                 .setShowWhen(false)
                 .build()
             builder.setPublicVersion(publicVersion)
-        } else if (navRoom.trim().isNotEmpty()) {
-            // 展开态提供简洁的「教室导航」快捷入口
-            val keyword = Uri.encode("福建理工大学 ${navCampus.trim()} ${navRoom.trim()}".trim())
-            val geoIntent = Intent(Intent.ACTION_VIEW, Uri.parse("geo:26.0272,119.2039?q=$keyword")).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            val navPending = PendingIntent.getActivity(
-                context,
-                7703,
-                geoIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-            builder.addAction(0, "教室导航", navPending)
         }
 
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager

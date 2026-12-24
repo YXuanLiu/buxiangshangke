@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import '../models/models.dart';
 import '../state/app_controller.dart';
-import '../utils/campus_location_helper.dart';
 import '../utils/week_parser.dart';
 import 'course_reschedule_sheets.dart';
 import 'glass_modal.dart';
@@ -83,82 +82,13 @@ Future<void> showCourseDetailSheet({
             ),
             const SizedBox(height: 12),
 
-            // 点击上课地点可直接查教学楼位置并调起地图导航
-            InkWell(
-              borderRadius: BorderRadius.circular(12),
-              onTap: course.room.trim().isEmpty
-                  ? null
-                  : () {
-                      Navigator.of(ctx).pop();
-                      CampusLocationHelper.showRoomLocationSheet(
-                        context,
-                        room: course.room,
-                        campus: course.campus,
-                      );
-                    },
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 6.5),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                    Icon(Icons.place_outlined, size: 19, color: scheme.primary),
-                    const SizedBox(width: 10),
-                    SizedBox(
-                      width: 66,
-                      child: Text(
-                        '上课地点',
-                        style: TextStyle(
-                          fontSize: 13,
-                          color: scheme.onSurfaceVariant,
-                        ),
-                      ),
-                    ),
-                    Expanded(
-                      child: Text(
-                        [
-                          if (course.room.isNotEmpty) course.room else '未指定教室',
-                          if (course.campus.isNotEmpty) '(${course.campus})',
-                        ].join(' '),
-                        style: TextStyle(
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w600,
-                          color: scheme.onSurface,
-                        ),
-                      ),
-                    ),
-                    if (course.room.trim().isNotEmpty)
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 3.5,
-                        ),
-                        decoration: BoxDecoration(
-                          color: scheme.primary.withValues(alpha: 0.14),
-                          borderRadius: BorderRadius.circular(9),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              Icons.navigation_outlined,
-                              size: 13,
-                              color: scheme.primary,
-                            ),
-                            const SizedBox(width: 3),
-                            Text(
-                              '位置导航',
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                                color: scheme.primary,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                  ],
-                ),
-              ),
+            _InfoRow(
+              icon: Icons.place_outlined,
+              label: '上课地点',
+              value: [
+                if (course.room.isNotEmpty) course.room else '未指定教室',
+                if (course.campus.isNotEmpty) '(${course.campus})',
+              ].join(' '),
             ),
 
             _InfoRow(

@@ -24,7 +24,7 @@ class VersionHistoryEntry {
 
 class AppVersionService {
   static const String currentVersion = '1.3.0';
-  static const int currentBuildNumber = 10;
+  static const int currentBuildNumber = 11;
 
   static const String githubRepo = 'YXuanLiu/buxiangshangke';
   static const String workerBaseUrl =
@@ -50,7 +50,6 @@ class AppVersionService {
         '【证书荣誉库】百宝箱新增本地荣誉与证书档案，获奖、考证可随时记录并上传证明照片，按学年自动归档；支持一键生成标准 Word（.docx）文档（含汇总表与证明附图），方便用于学年综评与简历整理。',
         '【后台自动查分】开启新成绩通知后，支持在后台定时静默同步成绩，期末与假期出分第一时间推送通知栏，告别反复手动刷分。',
         '【成绩多维计算】成绩页新增「全部课程 / 必修课程」切换（必修课程含专选，不含公选与重修）与「按学年」筛选，GPA、加权均分与学分更清晰。',
-        '【教室位置导航】点击课表详情中的教室即可查看所属校区与教学楼，支持一键调起手机地图导航，找陌生教室不迷路。',
         '【提示条美化】底部原系统灰色提示条全面升级为毛玻璃悬浮样式，与弹窗风格浑然一体。',
       ],
     ),

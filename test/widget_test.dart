@@ -1,7 +1,6 @@
 import 'dart:convert';
 import 'package:archive/archive.dart';
 import 'package:buxiangshangke/src/models/models.dart';
-import 'package:buxiangshangke/src/utils/campus_location_helper.dart';
 import 'package:buxiangshangke/src/utils/docx_export_helper.dart';
 import 'package:buxiangshangke/src/utils/schedule_resolver.dart';
 import 'package:buxiangshangke/src/utils/week_parser.dart';
@@ -182,17 +181,5 @@ void main() {
     expect(docXml.contains('测试同学'), true);
     expect(docXml.contains('全国大学生数学建模竞赛 &amp; 省级二等奖'), true);
     expect(docXml.contains('&lt;2026-001&gt;'), true);
-  });
-
-  test('福建理工大学教学楼位置解析验证', () {
-    final north = CampusLocationHelper.resolve('博学7-205');
-    expect(north.campusName, '旗山北校区');
-    expect(north.buildingName, '博学 7 号楼');
-
-    final zhizhen = CampusLocationHelper.resolve('至真C302');
-    expect(zhizhen.buildingName, '至真楼 C 区');
-
-    final south = CampusLocationHelper.resolve('南教A201', campus: '旗山南校区');
-    expect(south.campusName, '旗山南校区');
   });
 }
