@@ -309,17 +309,25 @@ class AppController extends ChangeNotifier {
 
     await storage.saveEffectiveCourses(_effectiveCourses);
     await _syncWidget();
-    await notifyWidget.syncLockscreenCard(
-      settings: _themeSettings,
-      isDark: effectiveDarkMode,
-    );
-    await notifyWidget.syncBackgroundGradeChecker(
-      enabled: hasCredentials && _themeSettings.notifyNewGrades,
-      intervalHours: _themeSettings.bgGradeCheckHours,
-      username: _username,
-      password: _password,
-    );
     notifyListeners();
+
+    // 原生锁屏卡片与后台定时查分延迟至首帧渲染后异步同步，确保启动路径零阻塞
+    Future<void>.delayed(const Duration(milliseconds: 600), () async {
+      try {
+        await notifyWidget.syncLockscreenCard(
+          settings: _themeSettings,
+          isDark: effectiveDarkMode,
+        );
+      } catch (_) {}
+      try {
+        await notifyWidget.syncBackgroundGradeChecker(
+          enabled: hasCredentials && _themeSettings.notifyNewGrades,
+          intervalHours: _themeSettings.bgGradeCheckHours,
+          username: _username,
+          password: _password,
+        );
+      } catch (_) {}
+    });
 
     if (hasCredentials && hasSavedData && _themeSettings.notifyNewGrades) {
       _silentCheckGradesInBackground();

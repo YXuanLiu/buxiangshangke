@@ -159,10 +159,14 @@ object CourseLiveCardManager {
     }
 
     fun cancelNotificationAndAlarm(context: Context) {
-        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        nm.cancel(NOTIFICATION_ID)
-        val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        am.cancel(buildTickPendingIntent(context))
+        try {
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            nm?.cancel(NOTIFICATION_ID)
+        } catch (_: Throwable) {}
+        try {
+            val am = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager
+            am?.cancel(buildTickPendingIntent(context))
+        } catch (_: Throwable) {}
     }
 
     private fun ensureChannel(context: Context) {

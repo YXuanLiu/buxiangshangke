@@ -24,7 +24,7 @@ class VersionHistoryEntry {
 
 class AppVersionService {
   static const String currentVersion = '1.3.0';
-  static const int currentBuildNumber = 9;
+  static const int currentBuildNumber = 10;
 
   static const String githubRepo = 'YXuanLiu/buxiangshangke';
   static const String workerBaseUrl =

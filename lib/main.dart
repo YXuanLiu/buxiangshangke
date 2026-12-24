@@ -54,7 +54,7 @@ class BuxiangshangkeApp extends StatelessWidget {
         final settings = controller.themeSettings;
         final seed = settings.effectiveSeedColor;
         controller.updatePlatformBrightness(
-          MediaQuery.platformBrightnessOf(context),
+          WidgetsBinding.instance.platformDispatcher.platformBrightness,
         );
 
         return MaterialApp(

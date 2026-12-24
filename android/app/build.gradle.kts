@@ -33,8 +33,12 @@ android {
 
     buildTypes {
         release {
-            // 与 v1.0.0 完全一致的签名密钥，确保所有已安装 v1.0.0 的手机和平板可直接无缝覆盖安装、不丢登录态
+            // 与 v1.0.0 完全一致的签名密钥，确保所有已安装旧版本的手机和平板可直接无缝覆盖安装、不丢登录态
             signingConfig = signingConfigs.getByName("v1Compat")
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
         }
     }
 }
@@ -47,8 +51,6 @@ kotlin {
 
 dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
-    implementation("androidx.work:work-runtime-ktx:2.10.0")
-    implementation("androidx.core:core-ktx:1.15.0")
 }
 
 flutter {

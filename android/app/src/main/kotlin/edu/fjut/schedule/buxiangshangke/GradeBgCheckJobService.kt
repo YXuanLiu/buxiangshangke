@@ -3,18 +3,16 @@ package edu.fjut.schedule.buxiangshangke
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.app.job.JobInfo
+import android.app.job.JobParameters
+import android.app.job.JobScheduler
+import android.app.job.JobService
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.webkit.CookieManager
 import androidx.core.app.NotificationCompat
-import androidx.work.Constraints
-import androidx.work.CoroutineWorker
-import androidx.work.ExistingPeriodicWorkPolicy
-import androidx.work.NetworkType
-import androidx.work.PeriodicWorkRequestBuilder
-import androidx.work.WorkManager
-import androidx.work.WorkerParameters
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedReader
@@ -22,85 +20,97 @@ import java.io.InputStreamReader
 import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
 import java.net.URL
-import java.util.concurrent.TimeUnit
 
 /**
- * 免开 App 后台定时静默查分 Worker（基于 Jetpack WorkManager，全机型高兼容、极低功耗）
- * - 仅在联网时运行，不唤醒 Flutter 引擎，不强行保活
- * - 优先直接复用已登录的 WebVPN + 教务有效 Cookie 请求成绩 JSON
- * - 与 Flutter 端共用完全一致的成绩指纹去重规则，发现新出分立刻推通知栏
- * - 会话过期或遇到验证码时优雅静默跳过，绝不反复尝试触发锁号
+ * 免开 App 后台定时静默查分服务（纯 Android 系统原生 JobScheduler，零第三方依赖、零 R8 反射风险）
+ * - 系统内置框架 API（minSdk 24 全兼容），仅在联网时按周期触发，重启后自动保留
+ * - 不唤醒 Flutter 引擎，直接复用 WebVPN + 教务长效登录 Cookie 请求成绩 JSON
+ * - 与 Flutter 端共用一致的成绩指纹去重规则，发现新出分立刻推通知栏
  */
-class GradeBgCheckWorker(
-    appContext: Context,
-    params: WorkerParameters
-) : CoroutineWorker(appContext, params) {
+class GradeBgCheckJobService : JobService() {
 
-    override suspend fun doWork(): Result {
-        val ctx = applicationContext
-        val sp = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        if (!sp.getBoolean("enabled", false)) return Result.success()
+    @Volatile
+    private var cancelled = false
 
-        // 读取最近同步的教务有效 Cookie（先试实时 WebView CookieManager，再回退快照）
-        val cookieHeader = resolveCookieHeader(sp) ?: return Result.success()
-
-        try {
-            val gradeJsonText = fetchGradesJson(cookieHeader) ?: return Result.success()
-            val trimmed = gradeJsonText.trim()
-            if (!trimmed.startsWith("{")) {
-                // 会话已过期（返回了 HTML 登录页），静默等待下次用户进 App 刷新会话
-                return Result.success()
+    override fun onStartJob(params: JobParameters?): Boolean {
+        cancelled = false
+        val appCtx = applicationContext
+        val worker = Thread {
+            try {
+                runCheckSync(appCtx)
+            } catch (_: Throwable) {
+            } finally {
+                try {
+                    jobFinished(params, false)
+                } catch (_: Throwable) {}
             }
-
-            val root = JSONObject(trimmed)
-            val items = root.optJSONArray("items") ?: return Result.success()
-            if (items.length() == 0) return Result.success()
-
-            val fsp = ctx.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
-            val knownSet = readKnownGradeKeys(fsp)
-            if (knownSet.isEmpty()) {
-                // 尚未建立历史基线时只记基线不误报历史老成绩
-                saveKnownGradeKeys(fsp, extractAllKeys(items))
-                return Result.success()
-            }
-
-            val freshList = mutableListOf<Triple<String, String, String>>()
-            val updatedKeys = HashSet(knownSet)
-
-            for (i in 0 until items.length()) {
-                val g = items.optJSONObject(i) ?: continue
-                val invalid = g.optString("cjsfzf", "否").trim() == "是"
-                if (invalid) continue
-                val xnm = g.optString("xnm", "")
-                val xqm = g.optString("xqm", "")
-                val code = g.optString("kch", "").trim()
-                val name = g.optString("kcmc", "未知课程").trim()
-                val score = g.optString("cj", "").trim()
-                val credit = g.optString("xf", "").trim()
-                val jd = g.optString("jd", "").trim()
-
-                val sig = "${xnm}_${xqm}_${code}_${name}_$score"
-                updatedKeys.add(sig)
-                if (!knownSet.contains(sig)) {
-                    val extra = buildString {
-                        if (credit.isNotEmpty()) append("${credit}学分")
-                        if (jd.isNotEmpty()) {
-                            if (isNotEmpty()) append(" · ")
-                            append("绩点 $jd")
-                        }
-                    }
-                    freshList.add(Triple(name, score, extra))
-                }
-            }
-
-            if (freshList.isNotEmpty()) {
-                saveKnownGradeKeys(fsp, updatedKeys)
-                sendNewGradeNotification(ctx, freshList)
-            }
-        } catch (_: Exception) {
-            // 网络波动时优雅忽略，等待下一个周期
         }
-        return Result.success()
+        worker.isDaemon = true
+        worker.start()
+        return true
+    }
+
+    override fun onStopJob(params: JobParameters?): Boolean {
+        cancelled = true
+        return false
+    }
+
+    private fun runCheckSync(ctx: Context) {
+        if (cancelled) return
+        val sp = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        if (!sp.getBoolean("enabled", false)) return
+
+        val cookieHeader = resolveCookieHeader(sp) ?: return
+        val gradeJsonText = fetchGradesJson(cookieHeader) ?: return
+        if (cancelled) return
+
+        val trimmed = gradeJsonText.trim()
+        if (!trimmed.startsWith("{")) return
+
+        val root = JSONObject(trimmed)
+        val items = root.optJSONArray("items") ?: return
+        if (items.length() == 0) return
+
+        val fsp = ctx.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
+        val knownSet = readKnownGradeKeys(ctx, fsp)
+        if (knownSet.isEmpty()) {
+            saveKnownGradeKeys(ctx, extractAllKeys(items))
+            return
+        }
+
+        val freshList = mutableListOf<Triple<String, String, String>>()
+        val updatedKeys = HashSet(knownSet)
+
+        for (i in 0 until items.length()) {
+            val g = items.optJSONObject(i) ?: continue
+            val invalid = g.optString("cjsfzf", "否").trim() == "是"
+            if (invalid) continue
+            val xnm = g.optString("xnm", "")
+            val xqm = g.optString("xqm", "")
+            val code = g.optString("kch", "").trim()
+            val name = g.optString("kcmc", "未知课程").trim()
+            val score = g.optString("cj", "").trim()
+            val credit = g.optString("xf", "").trim()
+            val jd = g.optString("jd", "").trim()
+
+            val sig = "${xnm}_${xqm}_${code}_${name}_$score"
+            updatedKeys.add(sig)
+            if (!knownSet.contains(sig)) {
+                val extra = buildString {
+                    if (credit.isNotEmpty()) append("${credit}学分")
+                    if (jd.isNotEmpty()) {
+                        if (isNotEmpty()) append(" · ")
+                        append("绩点 $jd")
+                    }
+                }
+                freshList.add(Triple(name, score, extra))
+            }
+        }
+
+        if (freshList.isNotEmpty()) {
+            saveKnownGradeKeys(ctx, updatedKeys)
+            sendNewGradeNotification(ctx, freshList)
+        }
     }
 
     private fun resolveCookieHeader(sp: android.content.SharedPreferences): String? {
@@ -111,7 +121,7 @@ class GradeBgCheckWorker(
                 sp.edit().putString("jw_cookie", live).apply()
                 return live
             }
-        } catch (_: Exception) {}
+        } catch (_: Throwable) {}
         val saved = sp.getString("jw_cookie", null)
         return if (saved.isNullOrBlank()) null else saved
     }
@@ -158,15 +168,14 @@ class GradeBgCheckWorker(
         return set
     }
 
-    /**
-     * 兼容 Flutter SharedPreferences 的 StringList 存储格式
-     */
-    private fun readKnownGradeKeys(fsp: android.content.SharedPreferences): Set<String> {
-        val sp = applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private fun readKnownGradeKeys(
+        ctx: Context,
+        fsp: android.content.SharedPreferences
+    ): Set<String> {
+        val sp = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val nativeSet = sp.getStringSet("known_grade_keys", null)
         if (!nativeSet.isNullOrEmpty()) return HashSet(nativeSet)
 
-        // 兜底从 flutter.fjut_grades_v1 重建已知成绩指纹集合
         val gradesRaw = fsp.getString("flutter.fjut_grades_v1", null) ?: return emptySet()
         val set = HashSet<String>()
         try {
@@ -176,13 +185,15 @@ class GradeBgCheckWorker(
                 val sig = "${g.optString("xnm", "")}_${g.optString("xqm", "")}_${g.optString("courseCode", "")}_${g.optString("courseName", "")}_${g.optString("score", "")}"
                 set.add(sig)
             }
-        } catch (_: Exception) {}
+        } catch (_: Throwable) {}
         return set
     }
 
-    private fun saveKnownGradeKeys(fsp: android.content.SharedPreferences, keys: Set<String>) {
-        val sp = applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        sp.edit().putStringSet("known_grade_keys", keys).apply()
+    private fun saveKnownGradeKeys(ctx: Context, keys: Set<String>) {
+        ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putStringSet("known_grade_keys", keys)
+            .apply()
     }
 
     private fun sendNewGradeNotification(
@@ -239,12 +250,12 @@ class GradeBgCheckWorker(
 
         try {
             nm.notify(9001, notif)
-        } catch (_: Exception) {}
+        } catch (_: Throwable) {}
     }
 
     companion object {
         private const val PREFS_NAME = "bxsk_bg_grade_check"
-        private const val UNIQUE_WORK_NAME = "bxsk_periodic_grade_check"
+        private const val JOB_ID = 7781
 
         fun syncCookiesSnapshot(context: Context) {
             try {
@@ -256,8 +267,7 @@ class GradeBgCheckWorker(
                         .putString("jw_cookie", live)
                         .apply()
                 }
-            } catch (_: Exception) {}
-            // 同时同步一次当前已知成绩指纹基线，防止首次触发误报
+            } catch (_: Throwable) {}
             try {
                 val fsp = context.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
                 val gradesRaw = fsp.getString("flutter.fjut_grades_v1", null)
@@ -277,7 +287,7 @@ class GradeBgCheckWorker(
                             .apply()
                     }
                 }
-            } catch (_: Exception) {}
+            } catch (_: Throwable) {}
         }
 
         fun configurePeriodicCheck(
@@ -285,37 +295,33 @@ class GradeBgCheckWorker(
             enabled: Boolean,
             intervalHours: Int
         ) {
-            val sp = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            sp.edit()
-                .putBoolean("enabled", enabled)
-                .putInt("intervalHours", intervalHours)
-                .apply()
+            try {
+                val sp = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                sp.edit()
+                    .putBoolean("enabled", enabled)
+                    .putInt("intervalHours", intervalHours)
+                    .apply()
 
-            val wm = WorkManager.getInstance(context)
-            if (!enabled || intervalHours <= 0) {
-                wm.cancelUniqueWork(UNIQUE_WORK_NAME)
-                return
-            }
+                val scheduler = context.getSystemService(Context.JOB_SCHEDULER_SERVICE) as? JobScheduler
+                    ?: return
 
-            syncCookiesSnapshot(context)
+                if (!enabled || intervalHours <= 0) {
+                    scheduler.cancel(JOB_ID)
+                    return
+                }
 
-            val hours = intervalHours.coerceIn(4, 24).toLong()
-            val constraints = Constraints.Builder()
-                .setRequiredNetworkType(NetworkType.CONNECTED)
-                .build()
+                syncCookiesSnapshot(context)
 
-            val request = PeriodicWorkRequestBuilder<GradeBgCheckWorker>(
-                hours,
-                TimeUnit.HOURS
-            )
-                .setConstraints(constraints)
-                .build()
+                val periodMs = intervalHours.coerceIn(4, 24).toLong() * 3600L * 1000L
+                val comp = ComponentName(context, GradeBgCheckJobService::class.java)
+                val job = JobInfo.Builder(JOB_ID, comp)
+                    .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+                    .setPeriodic(periodMs)
+                    .setPersisted(true)
+                    .build()
 
-            wm.enqueueUniquePeriodicWork(
-                UNIQUE_WORK_NAME,
-                ExistingPeriodicWorkPolicy.UPDATE,
-                request
-            )
+                scheduler.schedule(job)
+            } catch (_: Throwable) {}
         }
     }
 }

@@ -30,54 +30,54 @@ class MainActivity : FlutterActivity() {
             flutterEngine.dartExecutor.binaryMessenger,
             "edu.fjut.schedule/widget"
         ).setMethodCallHandler { call, result ->
-            when (call.method) {
-                "updateWidget" -> {
-                    CourseAppWidgetProvider.updateAllWidgets(applicationContext)
-                    MemoCountdownWidgetProvider.updateAllWidgets(applicationContext)
-                    result.success(true)
-                }
-                "syncLockscreenCard" -> {
-                    val enabled = call.argument<Boolean>("enabled") ?: false
-                    val seedColor = (call.argument<Number>("seedColor")?.toInt()) ?: 0xFF0D9488.toInt()
-                    val themeMode = call.argument<String>("themeMode") ?: "system"
-                    val isDark = call.argument<Boolean>("isDark") ?: false
-                    val leadMinutes = call.argument<Int>("leadMinutes") ?: 15
-                    val showNext = call.argument<Boolean>("showNextCourse") ?: true
-                    val showProgress = call.argument<Boolean>("showProgress") ?: true
-                    val showDayEnd = call.argument<Boolean>("showDayEnd") ?: true
-                    val privacy = call.argument<Boolean>("privacyMode") ?: false
-                    CourseLiveCardManager.saveConfigAndRefresh(
-                        context = applicationContext,
-                        enabled = enabled,
-                        seedColor = seedColor,
-                        themeMode = themeMode,
-                        isDark = isDark,
-                        leadMinutes = leadMinutes,
-                        showNextCourse = showNext,
-                        showProgress = showProgress,
-                        showDayEnd = showDayEnd,
-                        privacyMode = privacy
-                    )
-                    result.success(true)
-                }
-                "sendLockscreenPreview" -> {
-                    val stateKey = call.argument<String>("state") ?: "ongoing"
-                    val seedColor = (call.argument<Number>("seedColor")?.toInt()) ?: 0xFF0D9488.toInt()
-                    val showNext = call.argument<Boolean>("showNextCourse") ?: true
-                    val showProgress = call.argument<Boolean>("showProgress") ?: true
-                    val privacy = call.argument<Boolean>("privacyMode") ?: false
-                    val ok = CourseLiveCardManager.sendPreviewNotification(
-                        context = applicationContext,
-                        stateKey = stateKey,
-                        seedColor = seedColor,
-                        showNextCourse = showNext,
-                        showProgress = showProgress,
-                        privacyMode = privacy
-                    )
-                    result.success(ok)
-                }
-                "openNotificationSettings" -> {
-                    try {
+            try {
+                when (call.method) {
+                    "updateWidget" -> {
+                        CourseAppWidgetProvider.updateAllWidgets(applicationContext)
+                        MemoCountdownWidgetProvider.updateAllWidgets(applicationContext)
+                        result.success(true)
+                    }
+                    "syncLockscreenCard" -> {
+                        val enabled = call.argument<Boolean>("enabled") ?: false
+                        val seedColor = (call.argument<Number>("seedColor")?.toInt()) ?: 0xFF0D9488.toInt()
+                        val themeMode = call.argument<String>("themeMode") ?: "system"
+                        val isDark = call.argument<Boolean>("isDark") ?: false
+                        val leadMinutes = call.argument<Number>("leadMinutes")?.toInt() ?: 15
+                        val showNext = call.argument<Boolean>("showNextCourse") ?: true
+                        val showProgress = call.argument<Boolean>("showProgress") ?: true
+                        val showDayEnd = call.argument<Boolean>("showDayEnd") ?: true
+                        val privacy = call.argument<Boolean>("privacyMode") ?: false
+                        CourseLiveCardManager.saveConfigAndRefresh(
+                            context = applicationContext,
+                            enabled = enabled,
+                            seedColor = seedColor,
+                            themeMode = themeMode,
+                            isDark = isDark,
+                            leadMinutes = leadMinutes,
+                            showNextCourse = showNext,
+                            showProgress = showProgress,
+                            showDayEnd = showDayEnd,
+                            privacyMode = privacy
+                        )
+                        result.success(true)
+                    }
+                    "sendLockscreenPreview" -> {
+                        val stateKey = call.argument<String>("state") ?: "ongoing"
+                        val seedColor = (call.argument<Number>("seedColor")?.toInt()) ?: 0xFF0D9488.toInt()
+                        val showNext = call.argument<Boolean>("showNextCourse") ?: true
+                        val showProgress = call.argument<Boolean>("showProgress") ?: true
+                        val privacy = call.argument<Boolean>("privacyMode") ?: false
+                        val ok = CourseLiveCardManager.sendPreviewNotification(
+                            context = applicationContext,
+                            stateKey = stateKey,
+                            seedColor = seedColor,
+                            showNextCourse = showNext,
+                            showProgress = showProgress,
+                            privacyMode = privacy
+                        )
+                        result.success(ok)
+                    }
+                    "openNotificationSettings" -> {
                         val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                             Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
                                 putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
@@ -90,68 +90,64 @@ class MainActivity : FlutterActivity() {
                         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         startActivity(intent)
                         result.success(true)
-                    } catch (e: Exception) {
-                        result.success(false)
                     }
-                }
-                "syncBgGradeCheck" -> {
-                    val enabled = call.argument<Boolean>("enabled") ?: false
-                    val intervalHours = call.argument<Int>("intervalHours") ?: 6
-                    GradeBgCheckWorker.configurePeriodicCheck(
-                        context = applicationContext,
-                        enabled = enabled,
-                        intervalHours = intervalHours
-                    )
-                    result.success(true)
-                }
-                "syncWebViewCookies" -> {
-                    GradeBgCheckWorker.syncCookiesSnapshot(applicationContext)
-                    result.success(true)
-                }
-                "setLauncherIcon" -> {
-                    val key = call.argument<String>("key") ?: "icon_default"
-                    val targetSuffix = ICON_ALIASES[key] ?: ".IconDefault"
-                    val pm = applicationContext.packageManager
-                    val pkg = applicationContext.packageName
-                    for ((_, suffix) in ICON_ALIASES) {
-                        val state = if (suffix == targetSuffix) {
-                            PackageManager.COMPONENT_ENABLED_STATE_ENABLED
-                        } else {
-                            PackageManager.COMPONENT_ENABLED_STATE_DISABLED
-                        }
-                        pm.setComponentEnabledSetting(
-                            ComponentName(pkg, "$pkg$suffix"),
-                            state,
-                            PackageManager.DONT_KILL_APP
+                    "syncBgGradeCheck" -> {
+                        val enabled = call.argument<Boolean>("enabled") ?: false
+                        val intervalHours = call.argument<Number>("intervalHours")?.toInt() ?: 6
+                        GradeBgCheckJobService.configurePeriodicCheck(
+                            context = applicationContext,
+                            enabled = enabled,
+                            intervalHours = intervalHours
                         )
+                        result.success(true)
                     }
-                    result.success(true)
-                }
-                "installApk" -> {
-                    val filePath = call.argument<String>("path")
-                    if (filePath.isNullOrEmpty()) {
-                        result.error("INVALID_PATH", "安装包路径为空", null)
-                        return@setMethodCallHandler
+                    "syncWebViewCookies" -> {
+                        GradeBgCheckJobService.syncCookiesSnapshot(applicationContext)
+                        result.success(true)
                     }
-                    val apkFile = File(filePath)
-                    if (!apkFile.exists()) {
-                        result.error("NOT_FOUND", "未找到已下载的安装包文件", null)
-                        return@setMethodCallHandler
-                    }
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
-                        !packageManager.canRequestPackageInstalls()
-                    ) {
-                        val permIntent = Intent(
-                            Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                            Uri.parse("package:$packageName")
-                        ).apply {
-                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    "setLauncherIcon" -> {
+                        val key = call.argument<String>("key") ?: "icon_default"
+                        val targetSuffix = ICON_ALIASES[key] ?: ".IconDefault"
+                        val pm = applicationContext.packageManager
+                        val pkg = applicationContext.packageName
+                        for ((_, suffix) in ICON_ALIASES) {
+                            val state = if (suffix == targetSuffix) {
+                                PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+                            } else {
+                                PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+                            }
+                            pm.setComponentEnabledSetting(
+                                ComponentName(pkg, "$pkg$suffix"),
+                                state,
+                                PackageManager.DONT_KILL_APP
+                            )
                         }
-                        startActivity(permIntent)
-                        result.success("NEED_PERMISSION")
-                        return@setMethodCallHandler
+                        result.success(true)
                     }
-                    try {
+                    "installApk" -> {
+                        val filePath = call.argument<String>("path")
+                        if (filePath.isNullOrEmpty()) {
+                            result.error("INVALID_PATH", "安装包路径为空", null)
+                            return@setMethodCallHandler
+                        }
+                        val apkFile = File(filePath)
+                        if (!apkFile.exists()) {
+                            result.error("NOT_FOUND", "未找到已下载的安装包文件", null)
+                            return@setMethodCallHandler
+                        }
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                            !packageManager.canRequestPackageInstalls()
+                        ) {
+                            val permIntent = Intent(
+                                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                Uri.parse("package:$packageName")
+                            ).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            startActivity(permIntent)
+                            result.success("NEED_PERMISSION")
+                            return@setMethodCallHandler
+                        }
                         val apkUri = FileProvider.getUriForFile(
                             this,
                             "$packageName.fileprovider",
@@ -164,11 +160,13 @@ class MainActivity : FlutterActivity() {
                         }
                         startActivity(installIntent)
                         result.success("LAUNCHED")
-                    } catch (e: Exception) {
-                        result.error("INSTALL_ERR", e.message, null)
                     }
+                    else -> result.notImplemented()
                 }
-                else -> result.notImplemented()
+            } catch (t: Throwable) {
+                try {
+                    result.success(false)
+                } catch (_: Throwable) {}
             }
         }
     }

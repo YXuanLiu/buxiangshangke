@@ -153,6 +153,12 @@
                 android:resource="@xml/memo_widget_info" />
         </receiver>
 
+        <!-- 免开 App 后台定时静默查分原生 JobService（系统内置零依赖） -->
+        <service
+            android:name=".GradeBgCheckJobService"
+            android:permission="android.permission.BIND_JOB_SERVICE"
+            android:exported="false" />
+
         <!-- 低功耗动态锁屏课程卡片原生调度接收器 -->
         <receiver
             android:name=".CourseLiveCardReceiver"
